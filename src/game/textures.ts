@@ -48,6 +48,10 @@ export interface ProceduralTextures {
   plazaSunburst: THREE.CanvasTexture;
   roundaboutAsphalt: THREE.CanvasTexture;
   weatheredConcrete: THREE.CanvasTexture;
+  skinMap: THREE.CanvasTexture;
+  skinRoughness: THREE.CanvasTexture;
+  eyeIris: THREE.CanvasTexture;
+  contactShadow: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -896,17 +900,160 @@ function makeWeatheredConcrete(aniso: number): THREE.CanvasTexture {
   return setupTex(c, 2, 1, aniso, true);
 }
 
+// Procedural PBR skin base tone variation & micro-pore texture (white base tinted by mat.color!)
+function makeSkinTextures(aniso: number) {
+  const s = 256;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#f2ece8';
+  ctx.fillRect(0, 0, s, s);
+
+  // Subtle subsurface warmth & organic tone patches
+  for (let i = 0; i < 40; i++) {
+    const x = Math.random() * s;
+    const y = Math.random() * s;
+    const r = 18 + Math.random() * 44;
+    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    const warm = Math.random() > 0.45;
+    g.addColorStop(0, warm ? 'rgba(218,162,138,0.14)' : 'rgba(255,244,234,0.12)');
+    g.addColorStop(1, 'rgba(242,236,232,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Fine skin pore micro-grain
+  const rCan = document.createElement('canvas');
+  rCan.width = s;
+  rCan.height = s;
+  const rCtx = rCan.getContext('2d')!;
+  rCtx.fillStyle = '#929292'; // natural semi-matte skin (~0.57 roughness)
+  rCtx.fillRect(0, 0, s, s);
+
+  for (let i = 0; i < 5500; i++) {
+    const x = Math.random() * s;
+    const y = Math.random() * s;
+    const v = 225 + Math.floor(Math.random() * 24);
+    ctx.fillStyle = `rgba(${v},${v - 8},${v - 14},0.16)`;
+    ctx.fillRect(x, y, 1.5, 1.5);
+    const rv = 115 + Math.floor(Math.random() * 55);
+    rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+    rCtx.fillRect(x, y, 2, 2);
+  }
+
+  return {
+    skinMap: setupTex(c, 1, 1, aniso, true),
+    skinRoughness: setupTex(rCan, 1, 1, aniso, false),
+  };
+}
+
+// High-detail human iris & cornea texture (warm hazel-brown with limbal ring & pupil)
+function makeEyeIris(aniso: number): THREE.CanvasTexture {
+  const s = 256;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d')!;
+  const cx = s / 2;
+  const cy = s / 2;
+
+  ctx.fillStyle = '#f8f6f2';
+  ctx.fillRect(0, 0, s, s);
+
+  // Subtle sclera veining at edges
+  ctx.strokeStyle = 'rgba(210,120,120,0.22)';
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * 124, cy + Math.sin(a) * 124);
+    ctx.lineTo(cx + Math.cos(a + 0.08) * 86, cy + Math.sin(a + 0.08) * 86);
+    ctx.stroke();
+  }
+
+  // Dark outer limbal ring
+  ctx.fillStyle = '#24140d';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 62, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Warm brown-amber radial iris base
+  const irisGrad = ctx.createRadialGradient(cx, cy, 18, cx, cy, 56);
+  irisGrad.addColorStop(0, '#8a5229');
+  irisGrad.addColorStop(0.55, '#593318');
+  irisGrad.addColorStop(1, '#26140b');
+  ctx.fillStyle = irisGrad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 56, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Fine iris radial fibers
+  for (let i = 0; i < 64; i++) {
+    const a = (i / 64) * Math.PI * 2;
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(205,152,96,0.38)' : 'rgba(30,14,6,0.42)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * 20, cy + Math.sin(a) * 20);
+    ctx.lineTo(cx + Math.cos(a) * 53, cy + Math.sin(a) * 53);
+    ctx.stroke();
+  }
+
+  // Crisp deep pupil
+  ctx.fillStyle = '#050507';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 22, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Tiny cornea specular catchlight dot
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.beginPath();
+  ctx.arc(cx + 15, cy - 16, 7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  ctx.beginPath();
+  ctx.arc(cx - 12, cy + 14, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(8, aniso);
+  return tex;
+}
+
+// Soft radial ambient-occlusion contact shadow disc beneath feet
+function makeContactShadow(): THREE.CanvasTexture {
+  const s = 128;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(s / 2, s / 2, 4, s / 2, s / 2, s / 2 - 2);
+  g.addColorStop(0, 'rgba(8,10,16,0.68)');
+  g.addColorStop(0.55, 'rgba(8,10,16,0.34)');
+  g.addColorStop(1, 'rgba(8,10,16,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, s, s);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function createProceduralTextures(maxAniso = 8): ProceduralTextures {
   const asphaltSet = makeAsphaltSet(maxAniso);
   const concreteSet = makeConcreteSet(maxAniso);
   const brickSet = makeColonialBrickSet(maxAniso);
   const marbleSet = makeMarbleSet(maxAniso);
+  const skinSet = makeSkinTextures(maxAniso);
 
   const textures: ProceduralTextures = {
     ...asphaltSet,
     ...concreteSet,
     ...brickSet,
     ...marbleSet,
+    ...skinSet,
     cobblestone: makeCobblestone(maxAniso),
     grass: makeGrass(maxAniso),
     sand: makeSand(maxAniso),
@@ -928,6 +1075,8 @@ export function createProceduralTextures(maxAniso = 8): ProceduralTextures {
     plazaSunburst: makePlazaSunburst(maxAniso),
     roundaboutAsphalt: makeRoundaboutAsphalt(maxAniso),
     weatheredConcrete: makeWeatheredConcrete(maxAniso),
+    eyeIris: makeEyeIris(maxAniso),
+    contactShadow: makeContactShadow(),
     dispose() {
       Object.values(this).forEach((v) => {
         if (v instanceof THREE.Texture) v.dispose();

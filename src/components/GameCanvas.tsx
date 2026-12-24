@@ -392,10 +392,13 @@ function DominicanWorldScene({
     playerY: getSurfaceHeight(45, 112),
     playerZ: 112,
     playerYaw: Math.PI, // straight at Plaza de la Bandera arch + exotic fleet!
+    playerMoveSpeed: 0,
     playerVelY: 0,
     onGround: true,
     inVehicleId: null as string | null,
+    camYaw: Math.PI,
     camYawOffset: 0,
+    camDragging: false,
     shakeTime: 0,
     shakeIntensity: 0,
     trafficPhase: 0,
@@ -481,44 +484,49 @@ function DominicanWorldScene({
     }
     sparksRef.current = sparkPool;
 
-    const playerRig = createHumanRig({
-      skinColor: '#7a4b30',
-      shirtColor: '#f8fafc',
-      jacketColor: '#1e3a8a',
-      pantsColor: '#1f2937',
-      shoeColor: '#dc2626',
-      hairStyle: 'fade',
-      hairColor: '#111111',
-      hasCap: true,
-      capColor: '#dc2626',
-      hasGlasses: true,
-      glassesColor: '#0f172a',
-      hasChain: true,
-      chainColor: '#fbbf24',
-      isCargo: true,
-    });
+    const playerRig = createHumanRig(
+      {
+        skinColor: '#7a4b30',
+        shirtColor: '#f8fafc',
+        jacketColor: '#1e3a8a',
+        pantsColor: '#1f2937',
+        shoeColor: '#dc2626',
+        hairStyle: 'fade',
+        hairColor: '#111111',
+        hasCap: true,
+        capColor: '#dc2626',
+        hasGlasses: false, // keep realistic 3D eyes, iris & eyelids crisp and visible!
+        hasChain: true,
+        chainColor: '#fbbf24',
+        isCargo: true,
+      },
+      worldBundle.textures
+    );
     actorGroup.add(playerRig.root);
 
     const celebMap = new Map<string, HumanRig>();
     CELEBRITY_NPCS.forEach((c) => {
-      const rig = createHumanRig({
-        skinColor: c.skinColor,
-        shirtColor: c.shirtColor,
-        jacketColor: c.jacketColor,
-        pantsColor: c.pantsColor,
-        shoeColor: c.shoeColor,
-        hairStyle: c.hairStyle,
-        hairColor: c.hairColor,
-        hasCap: c.hasCap,
-        capColor: c.capColor,
-        hasGlasses: c.hasGlasses,
-        glassesColor: c.glassesColor,
-        hasChain: c.hasChain,
-        chainColor: c.chainColor,
-        prop: c.role === 'dembow' ? 'mic' : c.role === 'bachata' ? 'guitar' : 'none',
-      });
+      const rig = createHumanRig(
+        {
+          skinColor: c.skinColor,
+          shirtColor: c.shirtColor,
+          jacketColor: c.jacketColor,
+          pantsColor: c.pantsColor,
+          shoeColor: c.shoeColor,
+          hairStyle: c.hairStyle,
+          hairColor: c.hairColor,
+          hasCap: c.hasCap,
+          capColor: c.capColor,
+          hasGlasses: c.hasGlasses,
+          glassesColor: c.glassesColor,
+          hasChain: c.hasChain,
+          chainColor: c.chainColor,
+          prop: c.role === 'dembow' ? 'mic' : c.role === 'bachata' ? 'guitar' : 'none',
+        },
+        worldBundle.textures
+      );
       const y = getSurfaceHeight(c.x, c.z);
-      rig.root.position.set(c.x, c.role === 'dembow' ? y + 0.05 : y, c.z);
+      rig.root.position.set(c.x, y, c.z);
       rig.root.rotation.y = c.yaw;
       actorGroup.add(rig.root);
 
@@ -535,18 +543,21 @@ function DominicanWorldScene({
 
     const ambMap = new Map<string, HumanRig>();
     simRef.current.ambients.forEach((a) => {
-      const rig = createHumanRig({
-        skinColor: a.skinColor,
-        shirtColor: a.shirtColor,
-        pantsColor: a.pantsColor,
-        shoeColor: a.shoeColor,
-        hairStyle: a.hairStyle,
-        hairColor: a.hairColor,
-        hasCap: a.hasCap,
-        capColor: a.capColor,
-        hasGlasses: a.hasGlasses,
-        hasChain: a.hasChain,
-      });
+      const rig = createHumanRig(
+        {
+          skinColor: a.skinColor,
+          shirtColor: a.shirtColor,
+          pantsColor: a.pantsColor,
+          shoeColor: a.shoeColor,
+          hairStyle: a.hairStyle,
+          hairColor: a.hairColor,
+          hasCap: a.hasCap,
+          capColor: a.capColor,
+          hasGlasses: a.hasGlasses,
+          hasChain: a.hasChain,
+        },
+        worldBundle.textures
+      );
       rig.root.position.set(a.x, getSurfaceHeight(a.x, a.z), a.z);
       actorGroup.add(rig.root);
       ambMap.set(a.id, rig);
@@ -672,6 +683,10 @@ function DominicanWorldScene({
         s.playerZ = 112;
         s.playerY = getSurfaceHeight(45, 112);
         s.playerYaw = Math.PI;
+        s.camYaw = Math.PI;
+        s.playerMoveSpeed = 0;
+        s.playerVelY = 0;
+        s.onGround = true;
       },
     };
   }, [controllerRef, onStartedChange, onTimeModeChange, worldBundle]);
@@ -692,7 +707,7 @@ function DominicanWorldScene({
       if (code === 'Space') {
         inp.drift = true;
         if (s.started && !s.inVehicleId && s.onGround) {
-          s.playerVelY = 6.8;
+          s.playerVelY = 8.6; // Crisp athletic GTA jump impulse!
           s.onGround = false;
         }
       }
@@ -799,6 +814,7 @@ function DominicanWorldScene({
     const onPointerDown = (e: PointerEvent) => {
       if ((e.target as HTMLElement).tagName === 'CANVAS') {
         dragging = true;
+        simRef.current.camDragging = true;
         lastX = e.clientX;
       }
     };
@@ -806,10 +822,12 @@ function DominicanWorldScene({
       if (!dragging) return;
       const dx = e.clientX - lastX;
       lastX = e.clientX;
-      simRef.current.camYawOffset -= dx * 0.006;
+      simRef.current.camYaw -= dx * 0.0065;
+      simRef.current.camYawOffset -= dx * 0.0065;
     };
     const onPointerUp = () => {
       dragging = false;
+      simRef.current.camDragging = false;
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -967,21 +985,28 @@ function DominicanWorldScene({
       else updateHumanAnimation(rig, 'idle', dt);
     });
 
-    // Update Ambient NPCs via THREE.AnimationMixer with solid collision check
+    // Update Ambient NPCs via THREE.AnimationMixer with accurate stride sync & solid collision check
     s.ambients.forEach((a) => {
       const rig = rigs.ambients.get(a.id);
       if (!rig) return;
       if (a.isDancing) {
         updateHumanAnimation(rig, 'dance', dt);
       } else {
+        const prevX = a.x;
+        const prevZ = a.z;
         a.phase += dt * a.speed * 0.35;
         const tx = a.baseX + Math.cos(a.phase) * a.patrolRadius;
         const tz = a.baseZ + Math.sin(a.phase * 0.8) * a.patrolRadius;
         const col = resolveSolidCollisions(tx, getSurfaceHeight(tx, tz), tz, 0.55, colliders);
-        a.yaw = Math.atan2(col.x - a.x, col.z - a.z);
+        const stepSpeed = Math.hypot(col.x - prevX, col.z - prevZ) / Math.max(dt, 0.001);
+        if (stepSpeed > 0.15) {
+          a.yaw = Math.atan2(col.x - prevX, col.z - prevZ);
+          updateHumanAnimation(rig, 'walk', dt, THREE.MathUtils.clamp(stepSpeed / 2.2, 0.6, 1.3));
+        } else {
+          updateHumanAnimation(rig, 'idle', dt);
+        }
         a.x = col.x;
         a.z = col.z;
-        updateHumanAnimation(rig, 'walk', dt, 0.85);
       }
       rig.root.position.set(a.x, getSurfaceHeight(a.x, a.z), a.z);
       rig.root.rotation.y = a.yaw;
@@ -1140,25 +1165,33 @@ function DominicanWorldScene({
             v.wheelieAngle = THREE.MathUtils.damp(v.wheelieAngle, 0, 8.5, dt);
           }
 
+          if (!s.camDragging) {
+            const diffCam = Math.atan2(Math.sin(v.yaw - s.camYaw), Math.cos(v.yaw - s.camYaw));
+            s.camYaw += diffCam * (1 - Math.exp(-3.8 * dt));
+          }
           s.camYawOffset = THREE.MathUtils.damp(s.camYawOffset, 0, 2.2, dt);
           s.playerX = v.x;
           s.playerY = v.y;
           s.playerZ = v.z;
           s.playerYaw = v.yaw;
+          s.playerMoveSpeed = 0;
           if (v.sirenOn) sirenMax = Math.max(sirenMax, 0.75);
         }
       } else {
+        // TRUE CAMERA-RELATIVE GTA ON-FOOT MOVEMENT (independent camYaw — zero spinning like a car!)
         const moveF = (inp.forward ? 1 : 0) - (inp.backward ? 1 : 0);
         const moveR = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
-        const speed = inp.sprint ? 10.6 : 5.4;
+        const hasInput = moveF !== 0 || moveR !== 0;
+        const targetSpeed = hasInput ? (inp.sprint ? 8.8 : 4.2) : 0; // Double-speed agile sprint!
+        s.playerMoveSpeed = THREE.MathUtils.damp(s.playerMoveSpeed, targetSpeed, hasInput ? 11 : 14, dt);
 
-        if (moveF !== 0 || moveR !== 0) {
-          const baseYaw = s.playerYaw + s.camYawOffset;
-          const vx = Math.sin(baseYaw) * moveF - Math.cos(baseYaw) * moveR;
-          const vz = Math.cos(baseYaw) * moveF + Math.sin(baseYaw) * moveR;
+        if (hasInput) {
+          // forward = (+sin(camYaw), +cos(camYaw)); right = (-cos(camYaw), +sin(camYaw))
+          const vx = Math.sin(s.camYaw) * moveF - Math.cos(s.camYaw) * moveR;
+          const vz = Math.cos(s.camYaw) * moveF + Math.sin(s.camYaw) * moveR;
           const len = Math.hypot(vx, vz) || 1;
-          const nx = s.playerX + (vx / len) * speed * dt;
-          const nz = s.playerZ + (vz / len) * speed * dt;
+          const nx = s.playerX + (vx / len) * s.playerMoveSpeed * dt;
+          const nz = s.playerZ + (vz / len) * s.playerMoveSpeed * dt;
           const res = resolveSolidCollisions(nx, s.playerY, nz, 0.56, colliders);
           if (!isOceanAt(res.x, res.z)) {
             s.playerX = res.x;
@@ -1166,23 +1199,64 @@ function DominicanWorldScene({
           }
           const targetYaw = Math.atan2(vx, vz);
           const diff = Math.atan2(Math.sin(targetYaw - s.playerYaw), Math.cos(targetYaw - s.playerYaw));
-          s.playerYaw += diff * Math.min(1, dt * 8.5);
-          updateHumanAnimation(rigs.player, inp.sprint ? 'run' : 'walk', dt, inp.sprint ? 1.15 : 1.0);
-        } else {
-          updateHumanAnimation(rigs.player, 'idle', dt);
+          s.playerYaw += diff * Math.min(1, dt * 11.5);
         }
 
-        const groundY = getSurfaceHeight(s.playerX, s.playerZ, s.playerY);
-        if (!s.onGround) {
-          s.playerVelY -= 18 * dt;
+        // Dynamic floor height INCLUDING landing solidly on car roofs!
+        let supportY = getSurfaceHeight(s.playerX, s.playerZ, s.playerY);
+        for (let i = 0; i < s.vehicles.length; i++) {
+          const veh = s.vehicles[i];
+          const vSpec = VEHICLE_SPECS[veh.type];
+          if (vSpec.isMoto) continue;
+          const dx = s.playerX - veh.x;
+          const dz = s.playerZ - veh.z;
+          const cos = Math.cos(-veh.yaw);
+          const sin = Math.sin(-veh.yaw);
+          const lx = dx * cos - dz * sin;
+          const lz = dx * sin + dz * cos;
+          if (Math.abs(lx) <= vSpec.width * 0.5 + 0.12 && Math.abs(lz) <= vSpec.length * 0.5 + 0.12) {
+            const roofY = veh.y + vSpec.height - 0.08;
+            if (s.playerY >= roofY - 0.65 && roofY > supportY) {
+              supportY = roofY;
+            }
+          }
+        }
+
+        // Realistic gravity (-20 m/s^2) and crisp landing on ground or car roofs
+        if (!s.onGround || s.playerY > supportY + 0.28) {
+          s.onGround = false;
+          s.playerVelY -= 20.0 * dt;
           s.playerY += s.playerVelY * dt;
-          if (s.playerY <= groundY) {
-            s.playerY = groundY;
+          if (s.playerY <= supportY) {
+            s.playerY = supportY;
             s.playerVelY = 0;
             s.onGround = true;
           }
         } else {
-          s.playerY = groundY;
+          s.playerY = THREE.MathUtils.damp(s.playerY, supportY, 20, dt);
+        }
+
+        // Scale & fade contact shadow beneath feet based on jump height above floor/roof
+        const heightAbove = Math.max(0, s.playerY - supportY);
+        const shadowScale = Math.max(0.45, 1.0 - heightAbove * 0.18);
+        rigs.player.contactShadow.scale.setScalar(shadowScale);
+        rigs.player.contactShadow.position.y = -heightAbove + 0.02;
+        (rigs.player.contactShadow.material as THREE.MeshStandardMaterial).opacity =
+          Math.max(0.18, 0.62 - heightAbove * 0.14);
+
+        // Smooth head look-at tracking toward camera direction
+        const headDiff = Math.atan2(Math.sin(s.camYaw - s.playerYaw), Math.cos(s.camYaw - s.playerYaw));
+        const headLookYaw = Math.abs(headDiff) < 1.8 ? headDiff * 0.65 : 0;
+
+        // Exact locomotion animation sync!
+        if (!s.onGround) {
+          updateHumanAnimation(rigs.player, 'jump', dt, 1.0, headLookYaw, 0);
+        } else if (s.playerMoveSpeed < 0.35) {
+          updateHumanAnimation(rigs.player, 'idle', dt, 1.0, headLookYaw, 0);
+        } else if (inp.sprint && s.playerMoveSpeed > 4.6) {
+          updateHumanAnimation(rigs.player, 'run', dt, 1.4, headLookYaw * 0.3, -0.05);
+        } else {
+          updateHumanAnimation(rigs.player, 'walk', dt, s.playerMoveSpeed / 3.4, headLookYaw * 0.5, 0);
         }
       }
     } else if (!s.inVehicleId) {
@@ -1408,17 +1482,17 @@ function DominicanWorldScene({
       camera.position.set(fx, 19 + Math.sin(ang * 1.4) * 4.5, fz);
       camera.lookAt(45, 10, 72);
     } else {
-      const camYaw = s.playerYaw + s.camYawOffset;
+      const activeCamYaw = s.camYaw;
       const isMoto = activeVeh && (activeVeh.type === 'cg150' || activeVeh.type === 'superbike');
-      const dist = activeVeh ? (isMoto ? 6.8 : 9.6) : 6.0;
-      const height = activeVeh ? (isMoto ? 2.9 : 3.6) : 2.9;
+      const dist = activeVeh ? (isMoto ? 6.8 : 9.6) : 5.4;
+      const height = activeVeh ? (isMoto ? 2.9 : 3.6) : 2.55;
 
       _camDesired.set(
-        s.playerX - Math.sin(camYaw) * dist,
+        s.playerX - Math.sin(activeCamYaw) * dist,
         s.playerY + height,
-        s.playerZ - Math.cos(camYaw) * dist
+        s.playerZ - Math.cos(activeCamYaw) * dist
       );
-      _camTarget.set(s.playerX, s.playerY + (activeVeh ? 1.35 : 1.7), s.playerZ);
+      _camTarget.set(s.playerX, s.playerY + (activeVeh ? 1.35 : 1.55), s.playerZ);
       camera.position.lerp(_camDesired, 1 - Math.exp(-7.0 * dt));
 
       // Subtle collision camera shake!

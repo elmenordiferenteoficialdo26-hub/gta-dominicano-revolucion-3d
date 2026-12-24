@@ -254,6 +254,42 @@ export function getSurfaceHeight(x: number, z: number, currentY = 0): number {
     }
   }
 
+  // Road asphalt top surface (roads sit at yBase + 0.09 with 0.18 thickness -> top is max(0.17, terrain + 0.19))
+  const roadDist = getDistanceToNearestRoad(x, z);
+  if (roadDist <= 0.15) {
+    surface = Math.max(surface, Math.max(0.17, surface + 0.19));
+  }
+
+  // Plaza de la Bandera roundabout, green lawn, cross esplanade & sunburst disc (centered at 45, 72)
+  const dPB = Math.hypot(x - 45, z - 72);
+  if (dPB <= 30.9) {
+    const pbBase = getTerrainHeight(45, 72);
+    if (dPB <= 9.75) {
+      surface = Math.max(surface, pbBase + 0.55); // central sunburst disc
+    } else if ((Math.abs(x - 45) <= 3.8 || Math.abs(z - 72) <= 3.8) && dPB <= 19.6) {
+      surface = Math.max(surface, pbBase + 0.5); // cross travertine esplanade
+    } else if (dPB <= 21.85) {
+      surface = Math.max(surface, pbBase + 0.42); // green grass lawn
+    } else {
+      surface = Math.max(surface, pbBase + 0.22); // 3-lane asphalt roundabout
+    }
+  }
+
+  // El Malecón white coastal promenade (x: -32..136, z: 131..138.6)
+  if (x >= -32 && x <= 136 && z >= 131 && z <= 138.6) {
+    surface = Math.max(surface, 0.5);
+  }
+
+  // Bajos de Haina basketball court (-130, 96, 24 x 13)
+  if (Math.abs(x + 130) <= 12 && Math.abs(z - 96) <= 6.5) {
+    surface = Math.max(surface, 0.25);
+  }
+
+  // La 42 Stage (24, 6, 16 x 8)
+  if (Math.abs(x - 24) <= 8 && Math.abs(z - 6) <= 4) {
+    surface = Math.max(surface, 1.35);
+  }
+
   // El Monumento terraced plaza stairs
   const dMon = Math.hypot(x + 5, z + 148);
   if (dMon < 24) {
