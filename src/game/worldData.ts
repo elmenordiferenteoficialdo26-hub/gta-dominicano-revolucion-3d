@@ -788,6 +788,8 @@ export function createInitialVehicles(): VehicleState[] {
     { id: 'v_rolls_sd', type: 'rolls_royce', x: 56, z: 108, yaw: Math.PI + 0.16, color: '#f8fafc', neonColor: '#cbd5e1' },
     { id: 'v_bmwm4_sd', type: 'bmwm4', x: 30, z: 109, yaw: Math.PI - 0.22, color: '#f8fafc', neonColor: '#38bdf8' },
     { id: 'v_amg_sd', type: 'amg_suv', x: 62, z: 109, yaw: Math.PI + 0.22, color: '#f8fafc', neonColor: '#94a3b8' },
+    { id: 'v_civic_sd', type: 'civic', x: 45, z: 109, yaw: Math.PI, color: '#f8fafc', neonColor: '#ef4444' },
+    { id: 'v_g63_sd', type: 'g63', x: 68, z: 108, yaw: Math.PI + 0.28, color: '#f8fafc', neonColor: '#e2e8f0' },
 
     // Motores dominicanos calibrables (tecla Q)
     { id: 'v_m115_sd', type: 'motor115', x: 42.5, z: 105.5, yaw: Math.PI - 0.05, color: '#dc2626' },

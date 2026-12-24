@@ -464,7 +464,7 @@ const VARIANT_PALETTE: Partial<
   clasico: { body: '#b91c1c', accent: '#f8fafc', rim: '#e2e8f0', caliper: '#ef4444', metalness: 0.85, roughness: 0.16 },
   civic: { body: '#f8fafc', accent: '#dc2626', rim: '#111827', caliper: '#dc2626', metalness: 0.62, roughness: 0.16 },
   sonata: { body: '#e5e7eb', accent: '#06b6d4', rim: '#1f2937', caliper: '#06b6d4', metalness: 0.68, roughness: 0.18 },
-  g63: { body: '#090c12', accent: '#e2e8f0', rim: '#111827', caliper: '#ef4444', metalness: 0.9, roughness: 0.14, scale: [1.04, 1.2, 1.02] },
+  g63: { body: '#f8fafc', accent: '#e2e8f0', rim: '#111827', caliper: '#ef4444', metalness: 0.9, roughness: 0.14, scale: [1.04, 1.2, 1.02] },
   jeepeta: { body: '#0f172a', accent: '#d4af37', rim: '#1e293b', caliper: '#d4af37', metalness: 0.88, roughness: 0.15, scale: [1.04, 1.18, 1.04] },
   concho: { body: '#f59e0b', accent: '#1d4ed8', rim: '#334155', caliper: '#f59e0b', metalness: 0.62, roughness: 0.2 },
   patrulla: { body: '#f8fafc', accent: '#1d4ed8', rim: '#1e3a8a', caliper: '#3b82f6', metalness: 0.58, roughness: 0.16 },
