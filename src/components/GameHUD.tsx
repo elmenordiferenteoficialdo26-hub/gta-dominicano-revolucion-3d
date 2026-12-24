@@ -25,9 +25,14 @@ interface GameHUDProps {
 const QUICK_SPOTS = [
   { id: 'pb', label: 'Plaza de la Bandera', x: 45, z: 112 },
   { id: 'mal', label: 'Obelisco Macho · Malecón', x: 45, z: 120 },
-  { id: 'haina', label: 'Bajos de Haina', x: -125, z: 66 },
-  { id: 'santiago', label: 'Monumento Santiago', x: -5, z: -116 },
-  { id: 'pc', label: 'Punta Cana Resort', x: 204, z: 36 },
+  { id: 'haina', label: 'Puerto de Haina', x: -190, z: 72 },
+  { id: 'colonial', label: 'Zona Colonial', x: 88, z: 38 },
+  { id: 'quisqueya', label: 'Estadio Quisqueya', x: 92, z: -22 },
+  { id: 'bosch', label: 'Puente Juan Bosch', x: 84, z: 96 },
+  { id: 'santiago', label: 'Arco SANTIAGO', x: -5, z: -118 },
+  { id: 'pc', label: 'Punta Cana', x: 232, z: 14 },
+  { id: 'airport', label: 'Aeropuerto Las Américas', x: 226, z: -92 },
+  { id: 'boca', label: 'Boca Chica', x: 146, z: 96 },
   { id: 'samana', label: 'Mirador Samaná', x: -206, z: -58 },
 ];
 

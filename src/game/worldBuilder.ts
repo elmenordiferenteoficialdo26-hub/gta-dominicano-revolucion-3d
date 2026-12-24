@@ -93,6 +93,54 @@ function addSignBoard(
   parent.add(mesh);
 }
 
+function addLandmarkLabel(
+  parent: THREE.Group,
+  lines: string[],
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  accent: string,
+  rotY = 0,
+  emissive = false
+) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#10251d';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 14;
+  ctx.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#f8fafc';
+  const fontSize = lines.length === 1 ? 92 : 64;
+  ctx.font = `800 ${fontSize}px Arial`;
+  lines.forEach((line, index) => {
+    ctx.fillText(line, canvas.width / 2, lines.length === 1 ? 128 : 88 + index * 80);
+  });
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  const material = new THREE.MeshStandardMaterial({
+    map: texture,
+    roughness: 0.35,
+    metalness: 0.12,
+    emissive: emissive ? accent : '#000000',
+    emissiveMap: emissive ? texture : null,
+    emissiveIntensity: emissive ? 2.2 : 0,
+  });
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.18), material);
+  mesh.position.set(x, y, z);
+  mesh.rotation.y = rotY;
+  mesh.castShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
 function makeBarrioHouse(
   parent: THREE.Group,
   colliders: WorldColliders,
@@ -858,7 +906,7 @@ export function buildDominicanWorld(textures: ProceduralTextures): WorldRefs {
   hainaGroup.add(portStack2);
   addAABB(colliders, -135, 128, 19.4, 8.4, 5.5);
 
-  const craneMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.42, metalness: 0.65 });
+  const craneMat = new THREE.MeshPhysicalMaterial({ color: '#075985', roughness: 0.28, metalness: 0.82, clearcoat: 0.65 });
   const cLeg1 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 24, 1.4), craneMat);
   cLeg1.position.set(-140, 12, 136);
   const cLeg2 = cLeg1.clone();
@@ -1156,7 +1204,194 @@ export function buildDominicanWorld(textures: ProceduralTextures): WorldRefs {
   }
   group.add(pcGroup);
 
-  // 12. REGION 5: SAMANÁ / EL SUR
+  // 12. DESTINOS EMBLEMÁTICOS ADICIONALES DE REPÚBLICA DOMINICANA
+  // Puerto de Haina: señal vial verde junto al complejo portuario y sus grúas azules.
+  const highwaySign = new THREE.Group();
+  const signPoleMat = new THREE.MeshStandardMaterial({ color: '#64748b', metalness: 0.72, roughness: 0.34 });
+  [-2.7, 2.7].forEach((offset) => {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 5.5, 8), signPoleMat);
+    pole.position.set(-190 + offset, 2.75, 77);
+    highwaySign.add(pole);
+    addCircle(colliders, -190 + offset, 77, 0.28);
+  });
+  addLandmarkLabel(highwaySign, ['Haina  ↑', 'San Cristóbal  →'], -190, 5.0, 77, 11.5, 2.7, '#86efac', Math.PI / 2);
+  group.add(highwaySign);
+
+  // Zona Colonial: fortaleza de piedra, torres, cañones y bandera dominicana.
+  const colonialGroup = new THREE.Group();
+  const colonialStone = new THREE.MeshStandardMaterial({ map: textures.colonialBrick, normalMap: textures.colonialBump, color: '#a8957c', roughness: 0.88 });
+  const colonialDark = new THREE.MeshStandardMaterial({ color: '#292524', roughness: 0.72, metalness: 0.25 });
+  const fortX = 88;
+  const fortZ = 38;
+  const fortY = getTerrainHeight(fortX, fortZ);
+  const fort = new THREE.Mesh(new THREE.BoxGeometry(19, 5.4, 12), colonialStone);
+  fort.position.set(fortX, fortY + 2.7, fortZ);
+  fort.castShadow = true;
+  fort.receiveShadow = true;
+  colonialGroup.add(fort);
+  [-8.4, 8.4].forEach((fx) => {
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.35, 7.2, 12), colonialStone);
+    tower.position.set(fortX + fx, fortY + 3.6, fortZ);
+    tower.castShadow = true;
+    colonialGroup.add(tower);
+    addCircle(colliders, fortX + fx, fortZ, 2.15);
+  });
+  const gate = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.5, 0.5), colonialDark);
+  gate.position.set(fortX, fortY + 1.8, fortZ - 6.1);
+  colonialGroup.add(gate);
+  [-4.5, 4.5].forEach((cx) => {
+    const cannon = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 2.6, 10), colonialDark);
+    cannon.rotation.x = Math.PI / 2;
+    cannon.position.set(fortX + cx, fortY + 1.25, fortZ - 7.0);
+    cannon.castShadow = true;
+    colonialGroup.add(cannon);
+  });
+  const fortPole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 8.5, 8), silverPoleMat);
+  fortPole.position.set(fortX, fortY + 9.0, fortZ);
+  colonialGroup.add(fortPole);
+  const fortFlagGeo = new THREE.PlaneGeometry(3.8, 2.2, 8, 4);
+  const fortFlag = new THREE.Mesh(fortFlagGeo, flagMat);
+  fortFlag.position.set(fortX + 1.9, fortY + 11.6, fortZ);
+  colonialGroup.add(fortFlag);
+  addLandmarkLabel(colonialGroup, ['ZONA', 'COLONIAL'], fortX, fortY + 7.5, fortZ - 6.5, 10.5, 2.8, '#fbbf24');
+  addAABB(colliders, fortX, fortZ, 19.5, 12.5, 6.2);
+  group.add(colonialGroup);
+
+  // Estadio Quisqueya: graderías circulares y cubierta monumental.
+  const stadiumGroup = new THREE.Group();
+  const stadiumX = 92;
+  const stadiumZ = -22;
+  const stadiumY = getTerrainHeight(stadiumX, stadiumZ);
+  const stadiumMat = new THREE.MeshStandardMaterial({ color: '#d6d3d1', roughness: 0.74, metalness: 0.08 });
+  const stadium = new THREE.Mesh(new THREE.CylinderGeometry(13, 15, 6.5, 32), stadiumMat);
+  stadium.position.set(stadiumX, stadiumY + 3.25, stadiumZ);
+  stadium.castShadow = true;
+  stadiumGroup.add(stadium);
+  const stadiumRoof = new THREE.Mesh(new THREE.CylinderGeometry(15.8, 14.2, 1.1, 32), new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.45, metalness: 0.12 }));
+  stadiumRoof.position.set(stadiumX, stadiumY + 7.0, stadiumZ);
+  stadiumGroup.add(stadiumRoof);
+  const field = new THREE.Mesh(new THREE.CylinderGeometry(8.2, 8.2, 0.18, 32), new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.9 }));
+  field.position.set(stadiumX, stadiumY + 6.05, stadiumZ);
+  stadiumGroup.add(field);
+  addLandmarkLabel(stadiumGroup, ['ESTADIO', 'QUISQUEYA'], stadiumX, stadiumY + 8.2, stadiumZ - 13.5, 12.5, 2.6, '#facc15');
+  addAABB(colliders, stadiumX, stadiumZ, 27, 27, 7.5);
+  group.add(stadiumGroup);
+
+  // Puente Juan Bosch: tablero sobre el río con cables morados y dorados nocturnos.
+  const boschGroup = new THREE.Group();
+  const bridgeX = 84;
+  const bridgeZ = 96;
+  const bridgeY = getTerrainHeight(bridgeX, bridgeZ) + 2.0;
+  const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(34, 0.7, 8), hainaConcMat);
+  bridgeDeck.position.set(bridgeX, bridgeY, bridgeZ);
+  bridgeDeck.castShadow = true;
+  boschGroup.add(bridgeDeck);
+  const cablePurple = new THREE.MeshStandardMaterial({ color: '#a855f7', emissive: '#7e22ce', emissiveIntensity: 3.5, toneMapped: false, metalness: 0.55, roughness: 0.2 });
+  const cableGold = new THREE.MeshStandardMaterial({ color: '#facc15', emissive: '#eab308', emissiveIntensity: 3.2, toneMapped: false, metalness: 0.48, roughness: 0.22 });
+  const pylonMat = new THREE.MeshPhysicalMaterial({ color: '#334155', metalness: 0.8, roughness: 0.25, clearcoat: 0.55 });
+  const cableBetween = (a: THREE.Vector3, b: THREE.Vector3, material: THREE.Material) => {
+    const delta = new THREE.Vector3().subVectors(b, a);
+    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, delta.length(), 6), material);
+    cable.position.copy(a).add(b).multiplyScalar(0.5);
+    cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize());
+    boschGroup.add(cable);
+  };
+  [-10, 10].forEach((px) => {
+    const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.9, 13, 0.9), pylonMat);
+    pylon.position.set(bridgeX + px, bridgeY + 6.5, bridgeZ);
+    pylon.castShadow = true;
+    boschGroup.add(pylon);
+    addCircle(colliders, bridgeX + px, bridgeZ, 0.7);
+    for (let i = 0; i < 5; i++) {
+      const endX = bridgeX + px + (px < 0 ? 1 : -1) * (i + 1) * 1.8;
+      const endZ = bridgeZ + (i % 2 === 0 ? -3.0 : 3.0);
+      cableBetween(new THREE.Vector3(bridgeX + px, bridgeY + 12.5 - i * 0.55, bridgeZ), new THREE.Vector3(endX, bridgeY + 0.6, endZ), i % 2 === 0 ? cablePurple : cableGold);
+    }
+  });
+  addLandmarkLabel(boschGroup, ['PUENTE', 'JUAN BOSCH'], bridgeX, bridgeY + 15.0, bridgeZ, 12.5, 2.6, '#a855f7', 0, true);
+  addAABB(colliders, bridgeX, bridgeZ - 4.3, 34, 0.7, 5);
+  addAABB(colliders, bridgeX, bridgeZ + 4.3, 34, 0.7, 5);
+  group.add(boschGroup);
+
+  // Santiago: arco de entrada sobre la carretera hacia el Monumento.
+  const santiagoGate = new THREE.Group();
+  const gateX = -5;
+  const gateZ = -118;
+  const gateY = getTerrainHeight(gateX, gateZ);
+  const gateStone = new THREE.MeshStandardMaterial({ color: '#d6c5ad', map: textures.concreteWall, roughness: 0.62 });
+  [-10, 10].forEach((gx) => {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(2.2, 9.5, 2.2), gateStone);
+    pillar.position.set(gateX + gx, gateY + 4.75, gateZ);
+    pillar.castShadow = true;
+    santiagoGate.add(pillar);
+    addAABB(colliders, gateX + gx, gateZ, 2.6, 2.6, 10);
+  });
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(22, 2.4, 2.2), gateStone);
+  lintel.position.set(gateX, gateY + 9.2, gateZ);
+  lintel.castShadow = true;
+  santiagoGate.add(lintel);
+  const gateCrest = new THREE.Mesh(new THREE.ConeGeometry(1.15, 2.1, 4), goldMat);
+  gateCrest.position.set(gateX, gateY + 11.4, gateZ);
+  santiagoGate.add(gateCrest);
+  addLandmarkLabel(santiagoGate, ['SANTIAGO'], gateX, gateY + 9.2, gateZ - 1.25, 14.5, 1.55, '#facc15');
+  group.add(santiagoGate);
+
+  // Aeropuerto Las Américas: terminal, torre de control y pista iluminada.
+  const airportGroup = new THREE.Group();
+  const airportX = 226;
+  const airportZ = -92;
+  const airportY = getTerrainHeight(airportX, airportZ);
+  const airportBody = new THREE.Mesh(new THREE.BoxGeometry(28, 5.2, 9), new THREE.MeshStandardMaterial({ color: '#e5e7eb', map: textures.concreteWall, roughness: 0.6 }));
+  airportBody.position.set(airportX, airportY + 2.6, airportZ);
+  airportBody.castShadow = true;
+  airportGroup.add(airportBody);
+  const airportGlassMat = new THREE.MeshPhysicalMaterial({ color: '#082f49', roughness: 0.08, metalness: 0.2, clearcoat: 1, transparent: true, opacity: 0.78 });
+  const airportGlass = new THREE.Mesh(new THREE.BoxGeometry(24, 1.5, 0.2), airportGlassMat);
+  airportGlass.position.set(airportX, airportY + 2.8, airportZ - 4.6);
+  airportGroup.add(airportGlass);
+  const airportTowerMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.5 });
+  const controlTower = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.2, 13, 12), airportTowerMat);
+  controlTower.position.set(airportX + 12, airportY + 6.5, airportZ + 1.5);
+  airportGroup.add(controlTower);
+  const runway = new THREE.Mesh(new THREE.BoxGeometry(36, 0.08, 5), new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.9 }));
+  runway.position.set(airportX, airportY + 0.08, airportZ + 9);
+  airportGroup.add(runway);
+  addLandmarkLabel(airportGroup, ['AEROPUERTO', 'LAS AMÉRICAS'], airportX, airportY + 7.2, airportZ - 4.7, 16.5, 2.8, '#38bdf8');
+  addAABB(colliders, airportX, airportZ, 28.5, 9.5, 6);
+  group.add(airportGroup);
+
+  // Punta Cana: playa turquesa y arco de entrada.
+  const puntaGate = new THREE.Group();
+  const puntaX = 232;
+  const puntaZ = 14;
+  const puntaY = getTerrainHeight(puntaX, puntaZ);
+  const turquoise = new THREE.MeshPhysicalMaterial({ color: '#22d3ee', roughness: 0.08, metalness: 0.16, clearcoat: 1, emissive: '#0891b2', emissiveIntensity: 0.18 });
+  const beachLagoon = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 0.16, 40), turquoise);
+  beachLagoon.scale.z = 0.48;
+  beachLagoon.position.set(puntaX, puntaY + 0.1, puntaZ + 9);
+  puntaGate.add(beachLagoon);
+  const beachSand = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 0.12, 40), new THREE.MeshStandardMaterial({ color: '#f5e6c4', roughness: 0.9 }));
+  beachSand.scale.z = 0.48;
+  beachSand.position.set(puntaX, puntaY + 0.04, puntaZ + 9);
+  puntaGate.add(beachSand);
+  addLandmarkLabel(puntaGate, ['PUNTA CANA'], puntaX, puntaY + 5.5, puntaZ, 15.5, 2.2, '#06b6d4');
+  addAABB(colliders, puntaX, puntaZ, 16.5, 1.2, 6);
+  group.add(puntaGate);
+
+  // Boca Chica: letrero nocturno neón junto a la costa.
+  const bocaGroup = new THREE.Group();
+  const bocaX = 146;
+  const bocaZ = 96;
+  const bocaY = getTerrainHeight(bocaX, bocaZ);
+  const bocaLight = new THREE.PointLight('#22d3ee', 7, 28, 2);
+  bocaLight.position.set(bocaX, bocaY + 4.5, bocaZ);
+  bocaGroup.add(bocaLight);
+  addLandmarkLabel(bocaGroup, ['BOCA CHICA'], bocaX, bocaY + 4.5, bocaZ, 14.5, 2.8, '#06b6d4', 0, true);
+  addCircle(colliders, bocaX - 5.5, bocaZ, 0.35);
+  addCircle(colliders, bocaX + 5.5, bocaZ, 0.35);
+  group.add(bocaGroup);
+
+  // 13. REGION 5: SAMANÁ / EL SUR
   const samGroup = new THREE.Group();
   const mirX = -212;
   const mirZ = -64;

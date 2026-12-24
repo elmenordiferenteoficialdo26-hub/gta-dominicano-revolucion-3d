@@ -6,7 +6,19 @@ interface MinimapProps {
   hud: HudSnapshot;
 }
 
-// GTA V / VI tilted 3D perspective radar with heading-up rotation and purple/gold GPS route line
+const LANDMARKS = [
+  { label: 'H', x: -190, z: 72, color: '#22c55e' },
+  { label: 'Z', x: 88, z: 38, color: '#f59e0b' },
+  { label: 'Q', x: 92, z: -22, color: '#facc15' },
+  { label: 'J', x: 84, z: 96, color: '#a855f7' },
+  { label: 'A', x: 226, z: -92, color: '#38bdf8' },
+  { label: 'S', x: -5, z: -118, color: '#facc15' },
+  { label: 'P', x: 232, z: 14, color: '#22d3ee' },
+  { label: 'B', x: 146, z: 96, color: '#06b6d4' },
+  { label: 'O', x: 45, z: 134, color: '#f97316' },
+];
+
+// GTA V / VI tilted 3D perspective radar with heading-up rotation and GPS route line
 export function Minimap({ hud }: MinimapProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -82,6 +94,22 @@ export function Minimap({ hud }: MinimapProps) {
     ctx.beginPath();
     ctx.arc(45, 72, 10, 0, Math.PI * 2);
     ctx.fill();
+
+    // Fixed destination beacons for emblematic Dominican landmarks.
+    LANDMARKS.forEach((landmark) => {
+      ctx.fillStyle = landmark.color;
+      ctx.strokeStyle = '#071018';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(landmark.x, landmark.z, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 7px Arial';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(landmark.label, landmark.x, landmark.z + 0.5);
+    });
 
     // Purple / Yellow GTA GPS Route Line to active mission or nearest celebrity
     const gpsTarget = hud.minimapTarget

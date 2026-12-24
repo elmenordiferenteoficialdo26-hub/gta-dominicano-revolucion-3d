@@ -238,11 +238,16 @@ export function IntroScreen({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onEnterGame();
+              if (progress >= 100) onEnterGame();
             }}
-            className="group relative flex items-center justify-center gap-3 px-7 sm:px-9 py-3.5 sm:py-4 bg-white hover:bg-amber-400 text-[#070a12] font-display text-lg sm:text-2xl font-bold tracking-wider uppercase shadow-[0_10px_36px_rgba(0,0,0,0.7)] transition-all cursor-pointer"
+            disabled={progress < 100}
+            className={`group relative flex items-center justify-center gap-3 px-7 sm:px-9 py-3.5 sm:py-4 text-[#070a12] font-display text-lg sm:text-2xl font-bold tracking-wider uppercase shadow-[0_10px_36px_rgba(0,0,0,0.7)] transition-all ${
+              progress >= 100
+                ? 'bg-white hover:bg-amber-400 cursor-pointer'
+                : 'bg-white/65 cursor-wait'
+            }`}
           >
-            <span>Entrar a la Ciudad</span>
+            <span>{progress >= 100 ? 'Entrar a la Ciudad' : 'Cargando Ciudad'}</span>
             <span className="text-xs sm:text-sm font-sans font-extrabold tracking-widest px-2 py-0.5 bg-[#070a12] text-white group-hover:bg-[#ce1126] transition-colors">
               JUGAR
             </span>

@@ -5,8 +5,8 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { VehicleType } from '../types';
 
 // Local bundled official Three.js GLB models (downloaded directly into public/models/ to avoid CORS/network failures!)
-export const SOLDIER_URL = '/models/Soldier.glb';
-export const MICHELLE_URL = '/models/Michelle.glb';
+export const SOLDIER_URL = '/models/player.glb';
+export const MICHELLE_URL = '/models/npc.glb';
 export const FERRARI_URL = '/models/ferrari.glb';
 export const DRACO_PATH = '/draco/';
 
