@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer } from '@react-three/drei';
 import * as THREE from 'three';
@@ -37,11 +37,14 @@ import { buildDominicanWorld } from '../game/worldBuilder';
 import { createHumanRig, HumanRig, updateHumanAnimation } from '../game/models/humanRig';
 import { createVehicleRig, createHelicopterRig, HelicopterRig, VehicleRig } from '../game/models/vehicles';
 import {
+  buildRetargetedMichelleClips,
   createGlbHumanRig,
   createGlbSupercarRig,
   GlbAssetBundle,
   GlbAssetLoader,
   GlbHumanRig,
+  PartialGlbAssets,
+  shouldUseFerrariGlb,
   updateGlbHumanAnimation,
 } from '../game/models/glbAssets';
 import { DominicanSoundEngine } from '../game/audio/soundEngine';
@@ -479,10 +482,17 @@ function DominicanWorldScene({
   const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
   const fillLightRef = useRef<THREE.DirectionalLight | null>(null);
 
-  const [glbBundle, setGlbBundle] = useState<GlbAssetBundle | null>(null);
-  const handleGlbLoaded = useCallback((bundle: GlbAssetBundle) => {
-    setGlbBundle((prev) => prev ?? bundle);
+  const [glbBundle, setGlbBundle] = useState<GlbAssetBundle>({});
+  const handleGlbPatch = useCallback((patch: PartialGlbAssets) => {
+    setGlbBundle((prev) => ({ ...prev, ...patch }));
   }, []);
+
+  const glbAppliedRef = useRef({
+    soldier: false,
+    michelle: false,
+    michelleRetargeted: false,
+    ferrari: false,
+  });
 
   const rigsRef = useRef<{
     player: HumanRig;
@@ -549,6 +559,7 @@ function DominicanWorldScene({
       },
       worldBundle.textures
     );
+    playerRig.root.visible = false; // Hide procedural geometry — Soldier.glb renders the real player!
     actorGroup.add(playerRig.root);
 
     const celebMap = new Map<string, HumanRig>();
@@ -575,6 +586,7 @@ function DominicanWorldScene({
       const y = getSurfaceHeight(c.x, c.z);
       rig.root.position.set(c.x, y, c.z);
       rig.root.rotation.y = c.yaw;
+      rig.root.visible = false; // Hide procedural geometry — Soldier.glb / Michelle.glb render real NPCs!
       actorGroup.add(rig.root);
 
       const ring = new THREE.Mesh(
@@ -609,6 +621,7 @@ function DominicanWorldScene({
         worldBundle.textures
       );
       rig.root.position.set(a.x, getSurfaceHeight(a.x, a.z), a.z);
+      rig.root.visible = false; // Hide procedural geometry — Michelle.glb renders real pedestrians!
       actorGroup.add(rig.root);
       ambMap.set(a.id, rig);
     });
@@ -618,6 +631,10 @@ function DominicanWorldScene({
       const rig = createVehicleRig(v.type, v.color, v.neonColor, worldBundle.textures);
       rig.root.position.set(v.x, v.y, v.z);
       rig.root.rotation.y = v.yaw;
+      if (shouldUseFerrariGlb(v.type)) {
+        // Hide procedural box car — real ferrari.glb replaces it immediately!
+        rig.root.visible = false;
+      }
       actorGroup.add(rig.root);
       vehMap.set(v.id, rig);
     });
@@ -655,79 +672,134 @@ function DominicanWorldScene({
     };
   }, [gl, scene, worldBundle]);
 
-  // Swap procedural humans with REAL Soldier.glb / Michelle.glb (SkeletonUtils + AnimationMixer + Box3 y=0)
-  // and swap Bugatti / Ferrari / Lamborghini with REAL ferrari.glb chassis!
+  // Mount real Soldier.glb, Michelle.glb, and ferrari.glb independently as soon as each file finishes loading!
   useEffect(() => {
     const actorGroup = actorGroupRef.current;
     const rigs = rigsRef.current;
-    if (!glbBundle || !actorGroup || !rigs || rigs.glbPlayer) return;
+    if (!actorGroup || !rigs) return;
 
     const contactTex = worldBundle.textures.contactShadow;
+    const applied = glbAppliedRef.current;
 
-    // 1. Protagonist -> Soldier.glb grounded at y = 0
-    const glbPlayer = createGlbHumanRig(glbBundle, 'soldier', {
-      tintColor: '#e2e8f0',
-      scale: 1.0,
-      contactShadowTex: contactTex,
-    });
-    glbPlayer.root.position.set(simRef.current.playerX, simRef.current.playerY, simRef.current.playerZ);
-    glbPlayer.root.rotation.y = simRef.current.playerYaw;
-    actorGroup.add(glbPlayer.root);
-    rigs.player.root.visible = false;
-    rigs.glbPlayer = glbPlayer;
-
-    // 2. Celebrity NPCs -> Soldier.glb / Michelle.glb with authentic Mixamo rigs
-    const glbCelebs = new Map<string, GlbHumanRig>();
-    CELEBRITY_NPCS.forEach((c) => {
-      const oldRig = rigs.celebrities.get(c.id);
-      if (oldRig) oldRig.root.visible = false;
-      const variant = c.role === 'dembow' ? 'michelle' : 'soldier';
-      const rig = createGlbHumanRig(glbBundle, variant, {
-        tintColor: c.shirtColor,
+    // 1. REAL Soldier.glb -> Protagonist + standing Celebrity contacts
+    if (glbBundle.soldierScene && glbBundle.soldierClips && !applied.soldier) {
+      applied.soldier = true;
+      const glbPlayer = createGlbHumanRig(glbBundle, 'soldier', {
+        tintColor: '#e2e8f0',
         scale: 1.0,
         contactShadowTex: contactTex,
-        isDancing: c.role === 'dembow',
       });
-      rig.root.position.set(c.x, getSurfaceHeight(c.x, c.z), c.z);
-      rig.root.rotation.y = c.yaw;
-      actorGroup.add(rig.root);
-      glbCelebs.set(c.id, rig);
-    });
-    rigs.glbCelebrities = glbCelebs;
-
-    // 3. Ambient Pedestrians -> mix of real Soldier.glb & Michelle.glb (dancers play SambaDance!)
-    const glbAmbs = new Map<string, GlbHumanRig>();
-    simRef.current.ambients.forEach((a, idx) => {
-      const oldRig = rigs.ambients.get(a.id);
-      if (oldRig) oldRig.root.visible = false;
-      const useMichelle = Boolean(a.isDancing || idx % 3 === 1);
-      const rig = createGlbHumanRig(glbBundle, useMichelle ? 'michelle' : 'soldier', {
-        tintColor: a.shirtColor,
-        scale: useMichelle ? 0.98 : 1.0,
-        contactShadowTex: contactTex,
-        isDancing: a.isDancing,
-      });
-      rig.root.position.set(a.x, getSurfaceHeight(a.x, a.z), a.z);
-      rig.root.rotation.y = a.yaw;
-      actorGroup.add(rig.root);
-      glbAmbs.set(a.id, rig);
-    });
-    rigs.glbAmbients = glbAmbs;
-
-    // 4. Supercars (#1 Bugatti Chiron, #2 Ferrari, #18 Lamborghini Huracán) -> real ferrari.glb!
-    simRef.current.vehicles.forEach((v) => {
-      if (v.type !== 'bugatti' && v.type !== 'ferrari' && v.type !== 'lamborghini') return;
-      const prev = rigs.vehicles.get(v.id);
-      if (prev) {
-        actorGroup.remove(prev.root);
-        prev.dispose();
+      if (glbPlayer) {
+        glbPlayer.root.position.set(simRef.current.playerX, simRef.current.playerY, simRef.current.playerZ);
+        glbPlayer.root.rotation.y = simRef.current.playerYaw;
+        actorGroup.add(glbPlayer.root);
+        rigs.player.root.visible = false;
+        rigs.glbPlayer = glbPlayer;
       }
-      const realCar = createGlbSupercarRig(glbBundle, v.type, v.color, v.neonColor);
-      realCar.root.position.set(v.x, v.y, v.z);
-      realCar.root.rotation.y = v.yaw;
-      actorGroup.add(realCar.root);
-      rigs.vehicles.set(v.id, realCar);
-    });
+
+      const glbCelebs = rigs.glbCelebrities ?? new Map<string, GlbHumanRig>();
+      CELEBRITY_NPCS.forEach((c) => {
+        if (c.role === 'dembow' || glbCelebs.has(c.id)) return;
+        const rig = createGlbHumanRig(glbBundle, 'soldier', {
+          tintColor: c.shirtColor,
+          scale: 1.0,
+          contactShadowTex: contactTex,
+        });
+        if (rig) {
+          rig.root.position.set(c.x, getSurfaceHeight(c.x, c.z), c.z);
+          rig.root.rotation.y = c.yaw;
+          actorGroup.add(rig.root);
+          glbCelebs.set(c.id, rig);
+        }
+      });
+      rigs.glbCelebrities = glbCelebs;
+    }
+
+    // 2. REAL Michelle.glb -> ALL pedestrians + Dembow celebrity dancer (with retargeted Walk/Run/Idle once Soldier is ready!)
+    const canRetargetNow = Boolean(
+      glbBundle.soldierScene && glbBundle.soldierClips && glbBundle.michelleScene
+    );
+    if (
+      glbBundle.michelleScene &&
+      glbBundle.michelleClips &&
+      (!applied.michelle || (canRetargetNow && !applied.michelleRetargeted))
+    ) {
+      applied.michelle = true;
+      const enrichedBundle: GlbAssetBundle = { ...glbBundle };
+      if (canRetargetNow && glbBundle.soldierScene && glbBundle.soldierClips) {
+        applied.michelleRetargeted = true;
+        enrichedBundle.retargetedMichelleClips = buildRetargetedMichelleClips(
+          glbBundle.soldierScene,
+          glbBundle.soldierClips,
+          glbBundle.michelleScene
+        );
+      }
+
+      // Cleanly replace Michelle celebrity dancer
+      const glbCelebs = rigs.glbCelebrities ?? new Map<string, GlbHumanRig>();
+      CELEBRITY_NPCS.forEach((c) => {
+        if (c.role !== 'dembow') return;
+        const old = glbCelebs.get(c.id);
+        if (old) {
+          actorGroup.remove(old.root);
+          old.dispose();
+        }
+        const rig = createGlbHumanRig(enrichedBundle, 'michelle', {
+          scale: 1.02,
+          contactShadowTex: contactTex,
+          isDancing: true,
+        });
+        if (rig) {
+          rig.root.position.set(c.x, getSurfaceHeight(c.x, c.z), c.z);
+          rig.root.rotation.y = c.yaw;
+          actorGroup.add(rig.root);
+          glbCelebs.set(c.id, rig);
+        }
+      });
+      rigs.glbCelebrities = glbCelebs;
+
+      // Replace ALL ambient pedestrians with real Michelle.glb!
+      const glbAmbs = rigs.glbAmbients ?? new Map<string, GlbHumanRig>();
+      simRef.current.ambients.forEach((a) => {
+        const old = glbAmbs.get(a.id);
+        if (old) {
+          actorGroup.remove(old.root);
+          old.dispose();
+        }
+        const rig = createGlbHumanRig(enrichedBundle, 'michelle', {
+          scale: 1.02,
+          contactShadowTex: contactTex,
+          isDancing: Boolean(a.isDancing),
+        });
+        if (rig) {
+          rig.root.position.set(a.x, getSurfaceHeight(a.x, a.z), a.z);
+          rig.root.rotation.y = a.yaw;
+          actorGroup.add(rig.root);
+          glbAmbs.set(a.id, rig);
+        }
+      });
+      rigs.glbAmbients = glbAmbs;
+    }
+
+    // 3. REAL ferrari.glb -> ALL luxury, sport, sedan, SUV, van, pickup & PN patrol cars in distinct glossy colors!
+    if (glbBundle.ferrariScene && !applied.ferrari) {
+      applied.ferrari = true;
+      simRef.current.vehicles.forEach((v) => {
+        if (!shouldUseFerrariGlb(v.type)) return;
+        const prev = rigs.vehicles.get(v.id);
+        if (prev) {
+          actorGroup.remove(prev.root);
+          prev.dispose();
+        }
+        const realCar = createGlbSupercarRig(glbBundle, v.type, v.color, v.neonColor);
+        if (realCar) {
+          realCar.root.position.set(v.x, v.y, v.z);
+          realCar.root.rotation.y = v.yaw;
+          actorGroup.add(realCar.root);
+          rigs.vehicles.set(v.id, realCar);
+        }
+      });
+    }
   }, [glbBundle, worldBundle]);
 
   const persistSave = () => {
@@ -1888,7 +1960,8 @@ function DominicanWorldScene({
           p.rotation.y = v.steer;
         });
         rig.wheels.forEach((w) => {
-          w.rotation.x = v.wheelRot;
+          const baseX = typeof w.userData.baseRotX === 'number' ? w.userData.baseRotX : 0;
+          w.rotation.x = baseX + v.wheelRot;
         });
         if (rig.sparkGroup) {
           rig.sparkGroup.visible = v.wheelieAngle < -0.35 && v.speed > 6;
@@ -1987,7 +2060,7 @@ function DominicanWorldScene({
       rigs.glbPlayer.root.position.set(s.playerX, s.playerY, s.playerZ);
       rigs.glbPlayer.root.rotation.set(0, s.playerYaw, 0);
     } else {
-      rigs.player.root.visible = true;
+      // Keep fallback procedural player hidden while Soldier.glb loads
       rigs.player.root.position.set(s.playerX, s.playerY, s.playerZ);
       rigs.player.root.rotation.set(0, s.playerYaw, 0);
     }
@@ -2194,9 +2267,7 @@ function DominicanWorldScene({
       />
       <directionalLight ref={fillLightRef} position={[-120, 60, -100]} intensity={0.45} color="#7dd3fc" />
 
-      <Suspense fallback={null}>
-        <GlbAssetLoader onLoaded={handleGlbLoaded} />
-      </Suspense>
+      <GlbAssetLoader onAssetPatch={handleGlbPatch} />
 
       {!isSoftwareGl && <BloomComposer active={true} />}
     </>
