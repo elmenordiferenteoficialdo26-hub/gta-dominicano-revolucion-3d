@@ -233,7 +233,7 @@ function createAmbientNpcs(): AmbientNpcState[] {
     shirtColor: NPC_PALETTE.shirts[(idx * 3) % NPC_PALETTE.shirts.length],
     pantsColor: NPC_PALETTE.pants[idx % NPC_PALETTE.pants.length],
     shoeColor: NPC_PALETTE.shoes[idx % NPC_PALETTE.shoes.length],
-    hairStyle: (['fade', 'braids', 'curls', 'cap'] as const)[idx % 4],
+    hairStyle: (['fade', 'braids', 'curls', 'afro', 'cap'] as const)[idx % 5],
     hairColor: '#111111',
     hasCap: idx % 3 === 0,
     capColor: NPC_PALETTE.caps[idx % NPC_PALETTE.caps.length],
@@ -241,6 +241,12 @@ function createAmbientNpcs(): AmbientNpcState[] {
     hasChain: idx % 2 === 0,
     isDancing: dancing,
     alertedTimer: 0,
+    hp: 100,
+    knockbackVx: 0,
+    knockbackVz: 0,
+    hitTimer: 0,
+    staggerDir: 1,
+    downedTimer: 0,
   }));
 }
 
@@ -396,6 +402,16 @@ function DominicanWorldScene({
     playerVelY: 0,
     onGround: true,
     inVehicleId: null as string | null,
+    enteringVehId: null as string | null,
+    enteringPhase: 'none' as 'none' | 'walk_to_door' | 'open_enter',
+    enterTimer: 0,
+    exitTimer: 0,
+    combatAction: null as 'punch_right' | 'punch_left' | 'kick' | null,
+    combatTimer: 0,
+    combatDuration: 0,
+    combatHitDone: false,
+    combatComboLeft: false,
+    combatHitsGiven: 0,
     camYaw: Math.PI,
     camYawOffset: 0,
     camDragging: false,
@@ -661,12 +677,19 @@ function DominicanWorldScene({
         onTimeModeChange(next);
       },
       teleportToRegion(x, z) {
-        simRef.current.inVehicleId = null;
+        const s = simRef.current;
+        s.inVehicleId = null;
+        s.enteringVehId = null;
+        s.enteringPhase = 'none';
+        s.enterTimer = 0;
+        s.exitTimer = 0;
+        s.combatAction = null;
+        s.combatTimer = 0;
         const y = getSurfaceHeight(x, z);
         const res = resolveSolidCollisions(x, y, z, 0.7, worldBundle.world.colliders);
-        simRef.current.playerX = res.x;
-        simRef.current.playerZ = res.z;
-        simRef.current.playerY = getSurfaceHeight(res.x, res.z);
+        s.playerX = res.x;
+        s.playerZ = res.z;
+        s.playerY = getSurfaceHeight(res.x, res.z);
         const r = getRegionAt(res.x, res.z);
         pushToast(REGION_INFO[r].name, REGION_INFO[r].subtitle, 'blue');
       },
@@ -679,6 +702,14 @@ function DominicanWorldScene({
         s.busted = false;
         s.wasted = false;
         s.inVehicleId = null;
+        s.enteringVehId = null;
+        s.enteringPhase = 'none';
+        s.enterTimer = 0;
+        s.exitTimer = 0;
+        s.combatAction = null;
+        s.combatTimer = 0;
+        s.combatHitDone = false;
+        s.combatHitsGiven = 0;
         s.playerX = 45;
         s.playerZ = 112;
         s.playerY = getSurfaceHeight(45, 112);
@@ -716,6 +747,31 @@ function DominicanWorldScene({
 
       if (!s.started) return;
 
+      const triggerKick = () => {
+        if (
+          s.inVehicleId ||
+          s.dialogueNpc ||
+          s.enteringVehId ||
+          s.busted ||
+          s.wasted ||
+          s.combatTimer > 0 ||
+          s.exitTimer > 0
+        ) {
+          return;
+        }
+        soundRef.current?.unlock();
+        soundRef.current?.playPunchWhoosh();
+        s.combatAction = 'kick';
+        s.combatDuration = 0.56;
+        s.combatTimer = 0.56;
+        s.combatHitDone = false;
+      };
+
+      if (code === 'KeyV' && !e.repeat) {
+        triggerKick();
+        return;
+      }
+
       if (code === 'KeyR' && !e.repeat) {
         radioDownTime = performance.now();
         soundRef.current?.unlock();
@@ -733,15 +789,28 @@ function DominicanWorldScene({
           );
           if (nearNpc) {
             s.dialogueNpc = nearNpc;
+            s.enteringVehId = null;
+            s.enteringPhase = 'none';
+            s.combatAction = null;
+            s.combatTimer = 0;
             return;
           }
         }
         if (s.inVehicleId) {
           const v = s.vehicles.find((x) => x.id === s.inVehicleId);
           if (v) {
+            soundRef.current?.unlock();
+            soundRef.current?.playDoorLatch();
             s.inVehicleId = null;
-            const ex = v.x + Math.cos(v.yaw) * 2.3;
-            const ez = v.z - Math.sin(v.yaw) * 2.3;
+            s.enteringVehId = null;
+            s.enteringPhase = 'none';
+            s.combatAction = null;
+            s.combatTimer = 0;
+            s.exitTimer = 0.45;
+            const isMoto = v.type === 'cg150' || v.type === 'superbike';
+            const doorOff = isMoto ? 1.35 : 2.15;
+            const ex = v.x + Math.cos(v.yaw) * doorOff;
+            const ez = v.z - Math.sin(v.yaw) * doorOff;
             const exitCheck = resolveSolidCollisions(ex, v.y, ez, 0.55, worldBundle.world.colliders);
             s.playerX = exitCheck.x;
             s.playerZ = exitCheck.z;
@@ -751,8 +820,14 @@ function DominicanWorldScene({
           }
           return;
         }
+        if (s.enteringVehId) {
+          s.enteringVehId = null;
+          s.enteringPhase = 'none';
+          s.enterTimer = 0;
+          return;
+        }
         let bestV: VehicleState | null = null;
-        let bestD = 5.6;
+        let bestD = 6.2;
         for (const v of s.vehicles) {
           const d = Math.hypot(v.x - s.playerX, v.z - s.playerZ);
           if (d < bestD) {
@@ -762,18 +837,17 @@ function DominicanWorldScene({
         }
         if (bestV) {
           soundRef.current?.unlock();
-          s.inVehicleId = bestV.id;
-          bestV.isCivilianAI = false;
-          s.playerX = bestV.x;
-          s.playerZ = bestV.z;
-          if (bestV.isPoliceAI || bestV.type === 'patrulla') {
-            bestV.isPoliceAI = false;
-            bestV.sirenOn = true;
-            if (s.wantedStars < 2) {
-              s.wantedStars = 2;
-              s.wantedTimer = 28;
-              pushToast('Patrulla PN Robada', '2 Estrellas · Alerta Policial', 'red');
-            }
+          s.combatAction = null;
+          s.combatTimer = 0;
+          s.enteringVehId = bestV.id;
+          if (bestD < 2.6) {
+            s.enteringPhase = 'open_enter';
+            s.enterTimer = 0.62;
+            s.playerYaw = Math.atan2(bestV.x - s.playerX, bestV.z - s.playerZ);
+            soundRef.current?.playDoorLatch();
+          } else {
+            s.enteringPhase = 'walk_to_door';
+            s.enterTimer = 0;
           }
         }
       }
@@ -811,11 +885,20 @@ function DominicanWorldScene({
 
     let dragging = false;
     let lastX = 0;
+    let downTime = 0;
+    let downX = 0;
+    let downY = 0;
+    let downButton = -1;
+
     const onPointerDown = (e: PointerEvent) => {
       if ((e.target as HTMLElement).tagName === 'CANVAS') {
         dragging = true;
         simRef.current.camDragging = true;
         lastX = e.clientX;
+        downTime = performance.now();
+        downX = e.clientX;
+        downY = e.clientY;
+        downButton = e.button;
       }
     };
     const onPointerMove = (e: PointerEvent) => {
@@ -825,9 +908,49 @@ function DominicanWorldScene({
       simRef.current.camYaw -= dx * 0.0065;
       simRef.current.camYawOffset -= dx * 0.0065;
     };
-    const onPointerUp = () => {
+    const onPointerUp = (e: PointerEvent) => {
+      const s = simRef.current;
+      if (dragging) {
+        const elapsedMs = performance.now() - downTime;
+        const movedPx = Math.hypot(e.clientX - downX, e.clientY - downY);
+        if (
+          elapsedMs < 220 &&
+          movedPx < 8 &&
+          s.started &&
+          !s.inVehicleId &&
+          !s.dialogueNpc &&
+          !s.enteringVehId &&
+          !s.busted &&
+          !s.wasted &&
+          s.combatTimer <= 0 &&
+          s.exitTimer <= 0
+        ) {
+          if (downButton === 0) {
+            soundRef.current?.unlock();
+            soundRef.current?.playPunchWhoosh();
+            s.combatAction = s.combatComboLeft ? 'punch_left' : 'punch_right';
+            s.combatComboLeft = !s.combatComboLeft;
+            s.combatDuration = 0.42;
+            s.combatTimer = 0.42;
+            s.combatHitDone = false;
+          } else if (downButton === 2) {
+            soundRef.current?.unlock();
+            soundRef.current?.playPunchWhoosh();
+            s.combatAction = 'kick';
+            s.combatDuration = 0.56;
+            s.combatTimer = 0.56;
+            s.combatHitDone = false;
+          }
+        }
+      }
       dragging = false;
+      downButton = -1;
       simRef.current.camDragging = false;
+    };
+    const onContextMenu = (e: MouseEvent) => {
+      if ((e.target as HTMLElement).tagName === 'CANVAS' && simRef.current.started) {
+        e.preventDefault();
+      }
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -835,12 +958,14 @@ function DominicanWorldScene({
     window.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('contextmenu', onContextMenu);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('contextmenu', onContextMenu);
     };
   }, [controllerRef, onRadioWheelOpenChange, worldBundle]);
 
@@ -976,20 +1101,42 @@ function DominicanWorldScene({
 
     if (!rigs) return;
 
-    // Update Celebrity NPCs via THREE.AnimationMixer!
+    // Update Celebrity NPCs via THREE.AnimationMixer with speaking lip-sync during dialogue!
     CELEBRITY_NPCS.forEach((npc) => {
       const rig = rigs.celebrities.get(npc.id);
       if (!rig) return;
-      if (npc.role === 'dembow') updateHumanAnimation(rig, 'dembow', dt);
-      else if (npc.role === 'bachata') updateHumanAnimation(rig, 'guitar', dt);
-      else updateHumanAnimation(rig, 'idle', dt);
+      const isSpeaking = s.dialogueNpc?.id === npc.id;
+      const headDiff = isSpeaking
+        ? Math.atan2(s.playerX - npc.x, s.playerZ - npc.z) - npc.yaw
+        : 0;
+      const headYaw = Math.abs(Math.atan2(Math.sin(headDiff), Math.cos(headDiff))) < 1.5
+        ? Math.atan2(Math.sin(headDiff), Math.cos(headDiff)) * 0.6
+        : 0;
+      if (npc.role === 'dembow') updateHumanAnimation(rig, 'dembow', dt, 1, headYaw, 0, isSpeaking);
+      else if (npc.role === 'bachata') updateHumanAnimation(rig, 'guitar', dt, 1, headYaw, 0, isSpeaking);
+      else updateHumanAnimation(rig, 'idle', dt, 1, headYaw, 0, isSpeaking);
     });
 
-    // Update Ambient NPCs via THREE.AnimationMixer with accurate stride sync & solid collision check
+    // Update Ambient NPCs via THREE.AnimationMixer with hit reaction & knockback physics
     s.ambients.forEach((a) => {
       const rig = rigs.ambients.get(a.id);
       if (!rig) return;
-      if (a.isDancing) {
+      if (a.downedTimer > 0) a.downedTimer = Math.max(0, a.downedTimer - dt);
+
+      if (a.hitTimer > 0) {
+        a.hitTimer = Math.max(0, a.hitTimer - dt);
+        const nx = a.x + a.knockbackVx * dt;
+        const nz = a.z + a.knockbackVz * dt;
+        const col = resolveSolidCollisions(nx, getSurfaceHeight(nx, nz), nz, 0.55, colliders);
+        if (!isOceanAt(col.x, col.z)) {
+          a.x = col.x;
+          a.z = col.z;
+        }
+        const damp = Math.exp(-6.5 * dt);
+        a.knockbackVx *= damp;
+        a.knockbackVz *= damp;
+        updateHumanAnimation(rig, 'hit_react', dt, 1.0);
+      } else if (a.isDancing) {
         updateHumanAnimation(rig, 'dance', dt);
       } else {
         const prevX = a.x;
@@ -1182,24 +1329,166 @@ function DominicanWorldScene({
         const moveF = (inp.forward ? 1 : 0) - (inp.backward ? 1 : 0);
         const moveR = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
         const hasInput = moveF !== 0 || moveR !== 0;
-        const targetSpeed = hasInput ? (inp.sprint ? 8.8 : 4.2) : 0; // Double-speed agile sprint!
-        s.playerMoveSpeed = THREE.MathUtils.damp(s.playerMoveSpeed, targetSpeed, hasInput ? 11 : 14, dt);
 
-        if (hasInput) {
-          // forward = (+sin(camYaw), +cos(camYaw)); right = (-cos(camYaw), +sin(camYaw))
-          const vx = Math.sin(s.camYaw) * moveF - Math.cos(s.camYaw) * moveR;
-          const vz = Math.cos(s.camYaw) * moveF + Math.sin(s.camYaw) * moveR;
-          const len = Math.hypot(vx, vz) || 1;
-          const nx = s.playerX + (vx / len) * s.playerMoveSpeed * dt;
-          const nz = s.playerZ + (vz / len) * s.playerMoveSpeed * dt;
-          const res = resolveSolidCollisions(nx, s.playerY, nz, 0.56, colliders);
-          if (!isOceanAt(res.x, res.z)) {
-            s.playerX = res.x;
-            s.playerZ = res.z;
+        // Player movement cancels any pending vehicle walk-in sequence
+        if (hasInput && s.enteringVehId) {
+          s.enteringVehId = null;
+          s.enteringPhase = 'none';
+          s.enterTimer = 0;
+        }
+
+        let specialClip: 'walk' | 'enter_vehicle' | 'exit_vehicle' | 'punch_right' | 'punch_left' | 'kick' | null = null;
+        let specialSpeed = 1.0;
+        const enteringVeh = s.enteringVehId
+          ? s.vehicles.find((x) => x.id === s.enteringVehId) ?? null
+          : null;
+
+        if (enteringVeh) {
+          const isMoto = enteringVeh.type === 'cg150' || enteringVeh.type === 'superbike';
+          const doorOff = isMoto ? 1.15 : 1.85;
+          const doorX = enteringVeh.x + Math.cos(enteringVeh.yaw) * doorOff;
+          const doorZ = enteringVeh.z - Math.sin(enteringVeh.yaw) * doorOff;
+
+          if (s.enteringPhase === 'walk_to_door') {
+            const dx = doorX - s.playerX;
+            const dz = doorZ - s.playerZ;
+            const dist = Math.hypot(dx, dz);
+            if (dist < 0.78) {
+              s.enteringPhase = 'open_enter';
+              s.enterTimer = 0.62;
+              soundRef.current?.playDoorLatch();
+            } else {
+              const walkSpd = 5.2;
+              const nx = s.playerX + (dx / dist) * walkSpd * dt;
+              const nz = s.playerZ + (dz / dist) * walkSpd * dt;
+              const res = resolveSolidCollisions(nx, s.playerY, nz, 0.5, colliders);
+              if (!isOceanAt(res.x, res.z)) {
+                s.playerX = res.x;
+                s.playerZ = res.z;
+              }
+              const targetYaw = Math.atan2(dx, dz);
+              const diff = Math.atan2(Math.sin(targetYaw - s.playerYaw), Math.cos(targetYaw - s.playerYaw));
+              s.playerYaw += diff * Math.min(1, dt * 12);
+              s.playerMoveSpeed = walkSpd;
+              specialClip = 'walk';
+              specialSpeed = 1.25;
+            }
           }
-          const targetYaw = Math.atan2(vx, vz);
-          const diff = Math.atan2(Math.sin(targetYaw - s.playerYaw), Math.cos(targetYaw - s.playerYaw));
-          s.playerYaw += diff * Math.min(1, dt * 11.5);
+
+          if (s.enteringPhase === 'open_enter') {
+            s.enterTimer -= dt;
+            const faceVehYaw = Math.atan2(enteringVeh.x - s.playerX, enteringVeh.z - s.playerZ);
+            const diff = Math.atan2(Math.sin(faceVehYaw - s.playerYaw), Math.cos(faceVehYaw - s.playerYaw));
+            s.playerYaw += diff * Math.min(1, dt * 10);
+            s.playerMoveSpeed = 0;
+            specialClip = 'enter_vehicle';
+            specialSpeed = 1.0;
+
+            if (s.enterTimer <= 0) {
+              s.inVehicleId = enteringVeh.id;
+              s.enteringVehId = null;
+              s.enteringPhase = 'none';
+              enteringVeh.isCivilianAI = false;
+              s.playerX = enteringVeh.x;
+              s.playerZ = enteringVeh.z;
+              if (enteringVeh.isPoliceAI || enteringVeh.type === 'patrulla') {
+                enteringVeh.isPoliceAI = false;
+                enteringVeh.sirenOn = true;
+                if (s.wantedStars < 2) {
+                  s.wantedStars = 2;
+                  s.wantedTimer = 28;
+                  pushToast('Patrulla PN Robada', '2 Estrellas · Alerta Policial', 'red');
+                }
+              }
+            }
+          }
+        } else if (s.exitTimer > 0) {
+          s.exitTimer = Math.max(0, s.exitTimer - dt);
+          s.playerMoveSpeed = 0;
+          specialClip = 'exit_vehicle';
+        } else if (s.combatAction && s.combatTimer > 0) {
+          s.combatTimer -= dt;
+          const elapsed = s.combatDuration - s.combatTimer;
+          const isKick = s.combatAction === 'kick';
+
+          // Subtle physical step-in momentum during active swing
+          if (elapsed > 0.06 && elapsed < 0.24) {
+            const lunge = (isKick ? 2.4 : 1.7) * dt;
+            const nx = s.playerX + Math.sin(s.playerYaw) * lunge;
+            const nz = s.playerZ + Math.cos(s.playerYaw) * lunge;
+            const res = resolveSolidCollisions(nx, s.playerY, nz, 0.56, colliders);
+            if (!isOceanAt(res.x, res.z)) {
+              s.playerX = res.x;
+              s.playerZ = res.z;
+            }
+          }
+
+          // Hit detection at impact apex
+          const apex = isKick ? 0.22 : 0.14;
+          if (!s.combatHitDone && elapsed >= apex) {
+            s.combatHitDone = true;
+            const reach = isKick ? 2.85 : 2.4;
+            const fwdX = Math.sin(s.playerYaw);
+            const fwdZ = Math.cos(s.playerYaw);
+            let landedAny = false;
+            s.ambients.forEach((a) => {
+              const dx = a.x - s.playerX;
+              const dz = a.z - s.playerZ;
+              const dist = Math.hypot(dx, dz);
+              if (dist > reach || dist < 0.01) return;
+              const dot = (dx * fwdX + dz * fwdZ) / dist;
+              if (dot < 0.25) return;
+              landedAny = true;
+              const nx = dx / dist;
+              const nz = dz / dist;
+              const kb = isKick ? 7.6 : 4.8;
+              a.knockbackVx = nx * kb;
+              a.knockbackVz = nz * kb;
+              a.hitTimer = 0.46;
+              a.hp = Math.max(0, a.hp - (isKick ? 26 : 16));
+              a.yaw = Math.atan2(-dx, -dz);
+              spawnImpactSparks((s.playerX + a.x) * 0.5, s.playerY + 0.7, (s.playerZ + a.z) * 0.5, nx, nz, isKick ? 12 : 8);
+            });
+            if (landedAny) {
+              if (isKick) soundRef.current?.playKickImpact();
+              else soundRef.current?.playPunchImpact();
+              s.shakeTime = 0.14;
+              s.shakeIntensity = isKick ? 0.28 : 0.18;
+              s.combatHitsGiven += 1;
+              if (s.combatHitsGiven % 2 === 0 && s.wantedStars < 3) {
+                s.wantedStars = Math.min(3, s.wantedStars + 1);
+                s.wantedTimer = 24;
+                pushToast('Pelea Callejera', `${s.wantedStars} Estrella(s) · Alerta PN`, 'red');
+              }
+            }
+          }
+
+          s.playerMoveSpeed = 0;
+          specialClip = s.combatAction;
+          if (s.combatTimer <= 0) {
+            s.combatAction = null;
+            s.combatTimer = 0;
+          }
+        } else {
+          const targetSpeed = hasInput ? (inp.sprint ? 8.8 : 4.2) : 0; // Double-speed agile sprint!
+          s.playerMoveSpeed = THREE.MathUtils.damp(s.playerMoveSpeed, targetSpeed, hasInput ? 11 : 14, dt);
+
+          if (hasInput) {
+            // forward = (+sin(camYaw), +cos(camYaw)); right = (-cos(camYaw), +sin(camYaw))
+            const vx = Math.sin(s.camYaw) * moveF - Math.cos(s.camYaw) * moveR;
+            const vz = Math.cos(s.camYaw) * moveF + Math.sin(s.camYaw) * moveR;
+            const len = Math.hypot(vx, vz) || 1;
+            const nx = s.playerX + (vx / len) * s.playerMoveSpeed * dt;
+            const nz = s.playerZ + (vz / len) * s.playerMoveSpeed * dt;
+            const res = resolveSolidCollisions(nx, s.playerY, nz, 0.56, colliders);
+            if (!isOceanAt(res.x, res.z)) {
+              s.playerX = res.x;
+              s.playerZ = res.z;
+            }
+            const targetYaw = Math.atan2(vx, vz);
+            const diff = Math.atan2(Math.sin(targetYaw - s.playerYaw), Math.cos(targetYaw - s.playerYaw));
+            s.playerYaw += diff * Math.min(1, dt * 11.5);
+          }
         }
 
         // Dynamic floor height INCLUDING landing solidly on car roofs!
@@ -1248,8 +1537,10 @@ function DominicanWorldScene({
         const headDiff = Math.atan2(Math.sin(s.camYaw - s.playerYaw), Math.cos(s.camYaw - s.playerYaw));
         const headLookYaw = Math.abs(headDiff) < 1.8 ? headDiff * 0.65 : 0;
 
-        // Exact locomotion animation sync!
-        if (!s.onGround) {
+        // Exact animation clip sync via THREE.AnimationMixer!
+        if (specialClip) {
+          updateHumanAnimation(rigs.player, specialClip, dt, specialSpeed, 0, 0);
+        } else if (!s.onGround) {
           updateHumanAnimation(rigs.player, 'jump', dt, 1.0, headLookYaw, 0);
         } else if (s.playerMoveSpeed < 0.35) {
           updateHumanAnimation(rigs.player, 'idle', dt, 1.0, headLookYaw, 0);

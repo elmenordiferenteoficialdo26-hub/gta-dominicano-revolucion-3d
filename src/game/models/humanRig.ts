@@ -7,7 +7,7 @@ export interface HumanAppearance {
   jacketColor?: string;
   pantsColor: string;
   shoeColor: string;
-  hairStyle: 'fade' | 'braids' | 'curls' | 'cap';
+  hairStyle: 'fade' | 'braids' | 'curls' | 'afro' | 'cap';
   hairColor: string;
   hasCap?: boolean;
   capColor?: string;
@@ -19,41 +19,50 @@ export interface HumanAppearance {
   prop?: 'mic' | 'guitar' | 'none';
 }
 
-export type HumanAnimMode =
+export type HumanClipName =
   | 'idle'
   | 'walk'
   | 'run'
   | 'jump'
-  | 'dance'
+  | 'enter_vehicle'
+  | 'exit_vehicle'
+  | 'punch_right'
+  | 'punch_left'
+  | 'kick'
+  | 'hit_react'
   | 'drive_car'
   | 'drive_moto'
-  | 'guitar'
-  | 'dembow';
+  | 'dance'
+  | 'dembow'
+  | 'guitar';
 
-export type HumanClipName = 'idle' | 'walk' | 'run' | 'jump' | 'dance' | 'dembow' | 'guitar';
+export type HandPose = 'relaxed' | 'fist' | 'grip' | 'reach';
 
 export interface HumanRig {
   root: THREE.Group;
   model: THREE.Group;
+  skeleton: THREE.Skeleton;
   contactShadow: THREE.Mesh;
   baseGroundOffset: number;
-  hip: THREE.Group;
-  spine: THREE.Group;
-  head: THREE.Group;
-  leftShoulder: THREE.Group;
-  leftElbow: THREE.Group;
-  rightShoulder: THREE.Group;
-  rightElbow: THREE.Group;
-  leftHip: THREE.Group;
-  leftKnee: THREE.Group;
-  rightHip: THREE.Group;
-  rightKnee: THREE.Group;
+  hips: THREE.Bone;
+  spine: THREE.Bone;
+  chest: THREE.Bone;
+  head: THREE.Bone;
+  jaw: THREE.Bone;
+  leftHand: THREE.Bone;
+  rightHand: THREE.Bone;
+  leftFingers: THREE.Group[];
+  rightFingers: THREE.Group[];
+  leftThumb: THREE.Group;
+  rightThumb: THREE.Group;
   leftSoleMarker: THREE.Object3D;
   rightSoleMarker: THREE.Object3D;
+  handCurlSmooth: number;
   headYawSmooth: number;
   headPitchSmooth: number;
   mixer: THREE.AnimationMixer;
   actions: Record<HumanClipName, THREE.AnimationAction>;
+  talkAction: THREE.AnimationAction;
   activeClip: HumanClipName;
   dispose: () => void;
 }
@@ -63,129 +72,69 @@ export type HumanTextures = Pick<
   'skinMap' | 'skinRoughness' | 'eyeIris' | 'contactShadow'
 >;
 
-// Reusable scratch vectors (zero GC in render loop!)
+// Scratch vectors (zero GC in render loop)
 const _soleL = new THREE.Vector3();
 const _soleR = new THREE.Vector3();
 
-// Shared sculpted anatomical geometries
-const sharedGeos: {
-  torso?: THREE.LatheGeometry;
-  pelvis?: THREE.LatheGeometry;
-  upperArm?: THREE.LatheGeometry;
-  foreArm?: THREE.LatheGeometry;
-  thigh?: THREE.LatheGeometry;
-  shin?: THREE.LatheGeometry;
-  head?: THREE.LatheGeometry;
-  neck?: THREE.CylinderGeometry;
-  palm?: THREE.BoxGeometry;
-  finger?: THREE.CapsuleGeometry;
-  shoeUpper?: THREE.SphereGeometry;
-  shoeSole?: THREE.BoxGeometry;
-  chainLink?: THREE.TorusGeometry;
-  shadowPlane?: THREE.PlaneGeometry;
-} = {};
-
-function ensureSharedGeos() {
-  if (sharedGeos.torso) return;
-
-  sharedGeos.torso = new THREE.LatheGeometry(
-    [
-      new THREE.Vector2(0.01, 0.0),
-      new THREE.Vector2(0.145, 0.01),
-      new THREE.Vector2(0.155, 0.14),
-      new THREE.Vector2(0.175, 0.28),
-      new THREE.Vector2(0.205, 0.42),
-      new THREE.Vector2(0.185, 0.5),
-      new THREE.Vector2(0.072, 0.53),
-    ],
-    18
-  );
-  sharedGeos.torso.scale(1.06, 1.0, 0.68);
-
-  sharedGeos.pelvis = new THREE.LatheGeometry(
-    [
-      new THREE.Vector2(0.01, -0.09),
-      new THREE.Vector2(0.145, -0.06),
-      new THREE.Vector2(0.16, 0.02),
-      new THREE.Vector2(0.148, 0.1),
-      new THREE.Vector2(0.01, 0.11),
-    ],
-    16
-  );
-  sharedGeos.pelvis.scale(1.05, 1.0, 0.72);
-
-  sharedGeos.upperArm = new THREE.LatheGeometry(
-    [
-      new THREE.Vector2(0.044, -0.28),
-      new THREE.Vector2(0.052, -0.18),
-      new THREE.Vector2(0.06, -0.06),
-      new THREE.Vector2(0.056, 0.02),
-      new THREE.Vector2(0.01, 0.045),
-    ],
-    12
-  );
-
-  sharedGeos.foreArm = new THREE.LatheGeometry(
-    [
-      new THREE.Vector2(0.032, -0.25),
-      new THREE.Vector2(0.042, -0.12),
-      new THREE.Vector2(0.046, -0.01),
-      new THREE.Vector2(0.01, 0.02),
-    ],
-    12
-  );
-
-  sharedGeos.thigh = new THREE.LatheGeometry(
-    [
-      new THREE.Vector2(0.058, -0.42),
-      new THREE.Vector2(0.072, -0.24),
-      new THREE.Vector2(0.088, -0.06),
-      new THREE.Vector2(0.08, 0.03),
-      new THREE.Vector2(0.01, 0.05),
-    ],
-    14
-  );
-
-  sharedGeos.shin = new THREE.LatheGeometry(
-    [
-      new THREE.Vector2(0.042, -0.41),
-      new THREE.Vector2(0.052, -0.28),
-      new THREE.Vector2(0.064, -0.14),
-      new THREE.Vector2(0.056, -0.01),
-      new THREE.Vector2(0.01, 0.02),
-    ],
-    14
-  );
-
-  // Sculpted anatomical head contour (chin -> tapered jaw -> cheekbones -> rounded cranium)
-  sharedGeos.head = new THREE.LatheGeometry(
-    [
-      new THREE.Vector2(0.005, -0.122),
-      new THREE.Vector2(0.044, -0.114), // chin
-      new THREE.Vector2(0.074, -0.082), // jawline
-      new THREE.Vector2(0.095, -0.042), // cheeks
-      new THREE.Vector2(0.104, 0.005),  // zygomatic / temples
-      new THREE.Vector2(0.105, 0.052),  // forehead
-      new THREE.Vector2(0.086, 0.098),  // upper cranium
-      new THREE.Vector2(0.048, 0.126),  // crown
-      new THREE.Vector2(0.005, 0.132),
-    ],
-    22
-  );
-  sharedGeos.head.scale(0.95, 1.0, 1.06);
-
-  sharedGeos.neck = new THREE.CylinderGeometry(0.049, 0.058, 0.13, 14);
-  sharedGeos.palm = new THREE.BoxGeometry(0.052, 0.072, 0.024);
-  sharedGeos.finger = new THREE.CapsuleGeometry(0.0085, 0.042, 4, 6);
-  sharedGeos.shoeUpper = new THREE.SphereGeometry(0.066, 12, 10);
-  sharedGeos.shoeUpper.scale(0.86, 0.72, 1.75);
-  sharedGeos.shoeSole = new THREE.BoxGeometry(0.096, 0.028, 0.245);
-  sharedGeos.chainLink = new THREE.TorusGeometry(0.082, 0.011, 8, 18);
-  sharedGeos.shadowPlane = new THREE.PlaneGeometry(0.95, 0.95);
-  sharedGeos.shadowPlane.rotateX(-Math.PI / 2);
+interface SkinRing {
+  x: number;
+  y: number;
+  z: number;
+  rx: number;
+  rz: number;
+  b0: number;
+  b1: number;
+  w0: number;
+  w1: number;
 }
 
-function quatTrack(
+// Build a smooth organic multi-ring BufferGeometry with vertex skin indices & weights!
+function createSkinnedTube(rings: SkinRing[], radialSegs = 16): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const skinIndices: number[] = [];
+  const skinWeights: number[] = [];
+  const indices: number[] = [];
+
+  for (let r = 0; r < rings.length; r++) {
+    const ring = rings[r];
+    const v = r / Math.max(1, rings.length - 1);
+    for (let s = 0; s <= radialSegs; s++) {
+      const u = s / radialSegs;
+      const theta = u * Math.PI * 2;
+      const px = ring.x + Math.cos(theta) * ring.rx;
+      const pz = ring.z + Math.sin(theta) * ring.rz;
+      positions.push(px, ring.y, pz);
+      uvs.push(u, v);
+      skinIndices.push(ring.b0, ring.b1, 0, 0);
+      skinWeights.push(ring.w0, ring.w1, 0, 0);
+    }
+  }
+
+  const stride = radialSegs + 1;
+  for (let r = 0; r < rings.length - 1; r++) {
+    for (let s = 0; s < radialSegs; s++) {
+      const a = r * stride + s;
+      const b = a + 1;
+      const c = (r + 1) * stride + s;
+      const d = c + 1;
+      indices.push(a, c, b);
+      indices.push(b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Helper for quaternion keyframe tracks baked from Euler XYZ
+function qTrack(
   nodeName: string,
   times: number[],
   eulers: Array<[number, number, number]>
@@ -201,7 +150,7 @@ function quatTrack(
   return new THREE.QuaternionKeyframeTrack(`${nodeName}.quaternion`, times, values);
 }
 
-function posTrack(
+function pTrack(
   nodeName: string,
   times: number[],
   positions: Array<[number, number, number]>
@@ -213,205 +162,327 @@ function posTrack(
   return new THREE.VectorKeyframeTrack(`${nodeName}.position`, times, values);
 }
 
+// Shared motion-capture-style AnimationClips driven purely by THREE.AnimationMixer!
 let sharedClips: Record<HumanClipName, THREE.AnimationClip> | null = null;
+let sharedTalkClip: THREE.AnimationClip | null = null;
 
-function ensureSharedClips(): Record<HumanClipName, THREE.AnimationClip> {
-  if (sharedClips) return sharedClips;
+function ensureClips() {
+  if (sharedClips && sharedTalkClip) return { clips: sharedClips, talkClip: sharedTalkClip };
 
-  // 1. IDLE (natural relaxed breathing, weight shift, micro glance)
-  const idleClip = new THREE.AnimationClip('idle', 3.2, [
-    posTrack('hip', [0, 0.8, 1.6, 2.4, 3.2], [
-      [0, 0.94, 0], [0.008, 0.948, 0], [0, 0.94, 0], [-0.008, 0.948, 0], [0, 0.94, 0],
+  // 1. IDLE (natural breathing, chest expand, relaxed weight shift, subtle glance)
+  const idle = new THREE.AnimationClip('idle', 3.6, [
+    pTrack('hips', [0, 0.9, 1.8, 2.7, 3.6], [
+      [0, 0.94, 0], [0.01, 0.948, 0], [0, 0.94, 0], [-0.01, 0.948, 0], [0, 0.94, 0],
     ]),
-    quatTrack('spine', [0, 1.6, 3.2], [[0.015, -0.03, 0], [0.04, 0.03, 0], [0.015, -0.03, 0]]),
-    quatTrack('head', [0, 0.9, 2.2, 3.2], [[0, 0.04, 0], [-0.015, -0.05, 0], [0.01, 0.03, 0], [0, 0.04, 0]]),
-    quatTrack('leftShoulder', [0, 1.6, 3.2], [[0.04, 0, 0.09], [0.07, 0, 0.11], [0.04, 0, 0.09]]),
-    quatTrack('rightShoulder', [0, 1.6, 3.2], [[0.04, 0, -0.09], [0.07, 0, -0.11], [0.04, 0, -0.09]]),
-    quatTrack('leftElbow', [0, 3.2], [[-0.2, 0, 0], [-0.2, 0, 0]]),
-    quatTrack('rightElbow', [0, 3.2], [[-0.2, 0, 0], [-0.2, 0, 0]]),
-    quatTrack('leftHip', [0, 3.2], [[0, 0, 0.03], [0, 0, 0.03]]),
-    quatTrack('rightHip', [0, 3.2], [[0, 0, -0.03], [0, 0, -0.03]]),
-    quatTrack('leftKnee', [0, 3.2], [[0.02, 0, 0], [0.02, 0, 0]]),
-    quatTrack('rightKnee', [0, 3.2], [[0.02, 0, 0], [0.02, 0, 0]]),
+    qTrack('spine', [0, 1.8, 3.6], [[0.01, -0.025, 0], [0.032, 0.025, 0], [0.01, -0.025, 0]]),
+    qTrack('chest', [0, 1.8, 3.6], [[-0.02, 0.02, 0], [0.028, -0.02, 0], [-0.02, 0.02, 0]]),
+    qTrack('neck', [0, 1.8, 3.6], [[0, 0.02, 0], [0.01, -0.02, 0], [0, 0.02, 0]]),
+    qTrack('head', [0, 1.2, 2.6, 3.6], [[0, 0.04, 0], [-0.015, -0.05, 0], [0.012, 0.03, 0], [0, 0.04, 0]]),
+    qTrack('leftUpperArm', [0, 1.8, 3.6], [[0.05, 0, 0.11], [0.08, 0, 0.13], [0.05, 0, 0.11]]),
+    qTrack('rightUpperArm', [0, 1.8, 3.6], [[0.05, 0, -0.11], [0.08, 0, -0.13], [0.05, 0, -0.11]]),
+    qTrack('leftForearm', [0, 3.6], [[-0.18, 0, 0], [-0.18, 0, 0]]),
+    qTrack('rightForearm', [0, 3.6], [[-0.18, 0, 0], [-0.18, 0, 0]]),
+    qTrack('leftThigh', [0, 3.6], [[0, 0, 0.025], [0, 0, 0.025]]),
+    qTrack('rightThigh', [0, 3.6], [[0, 0, -0.025], [0, 0, -0.025]]),
+    qTrack('leftShin', [0, 3.6], [[0.03, 0, 0], [0.03, 0, 0]]),
+    qTrack('rightShin', [0, 3.6], [[0.03, 0, 0], [0.03, 0, 0]]),
+    qTrack('leftFoot', [0, 3.6], [[0, 0, 0], [0, 0, 0]]),
+    qTrack('rightFoot', [0, 3.6], [[0, 0, 0], [0, 0, 0]]),
   ]);
 
-  // 2. WALK (realistic human gait with knee lift, pelvis counter-rotation & synchronized arm swing)
-  const walkT = [0, 0.25, 0.5, 0.75, 1.0];
-  const walkClip = new THREE.AnimationClip('walk', 1.0, [
-    posTrack('hip', walkT, [
-      [0, 0.94, 0], [0, 0.97, 0], [0, 0.94, 0], [0, 0.97, 0], [0, 0.94, 0],
-    ]),
-    quatTrack('hip', walkT, [[0, -0.06, 0.02], [0, 0, 0], [0, 0.06, -0.02], [0, 0, 0], [0, -0.06, 0.02]]),
-    quatTrack('spine', walkT, [[0.06, 0.09, -0.02], [0.05, 0, 0], [0.06, -0.09, 0.02], [0.05, 0, 0], [0.06, 0.09, -0.02]]),
-    quatTrack('head', walkT, [[-0.02, -0.03, 0], [-0.01, 0, 0], [-0.02, 0.03, 0], [-0.01, 0, 0], [-0.02, -0.03, 0]]),
-    quatTrack('leftHip', walkT, [[0.46, 0, 0], [-0.04, 0, 0], [-0.46, 0, 0], [0.18, 0, 0], [0.46, 0, 0]]),
-    quatTrack('rightHip', walkT, [[-0.46, 0, 0], [0.18, 0, 0], [0.46, 0, 0], [-0.04, 0, 0], [-0.46, 0, 0]]),
-    quatTrack('leftKnee', walkT, [[0.08, 0, 0], [0.08, 0, 0], [0.56, 0, 0], [0.32, 0, 0], [0.08, 0, 0]]),
-    quatTrack('rightKnee', walkT, [[0.56, 0, 0], [0.32, 0, 0], [0.08, 0, 0], [0.08, 0, 0], [0.56, 0, 0]]),
-    quatTrack('leftShoulder', walkT, [[-0.42, 0, 0.08], [0, 0, 0.08], [0.42, 0, 0.08], [0, 0, 0.08], [-0.42, 0, 0.08]]),
-    quatTrack('rightShoulder', walkT, [[0.42, 0, -0.08], [0, 0, -0.08], [-0.42, 0, -0.08], [0, 0, -0.08], [0.42, 0, -0.08]]),
-    quatTrack('leftElbow', walkT, [[-0.42, 0, 0], [-0.24, 0, 0], [-0.14, 0, 0], [-0.28, 0, 0], [-0.42, 0, 0]]),
-    quatTrack('rightElbow', walkT, [[-0.14, 0, 0], [-0.28, 0, 0], [-0.42, 0, 0], [-0.24, 0, 0], [-0.14, 0, 0]]),
+  // 2. WALK (realistic heel-to-toe gait with ankle roll, hip sway, counter-twist & arm swing)
+  const wT = [0, 0.25, 0.5, 0.75, 1.0];
+  const walk = new THREE.AnimationClip('walk', 1.0, [
+    pTrack('hips', wT, [[0, 0.93, 0], [0, 0.968, 0], [0, 0.93, 0], [0, 0.968, 0], [0, 0.93, 0]]),
+    qTrack('hips', wT, [[0, -0.07, 0.025], [0, 0, 0], [0, 0.07, -0.025], [0, 0, 0], [0, -0.07, 0.025]]),
+    qTrack('spine', wT, [[0.04, 0.06, -0.02], [0.03, 0, 0], [0.04, -0.06, 0.02], [0.03, 0, 0], [0.04, 0.06, -0.02]]),
+    qTrack('chest', wT, [[0.02, 0.07, 0], [0.02, 0, 0], [0.02, -0.07, 0], [0.02, 0, 0], [0.02, 0.07, 0]]),
+    qTrack('head', wT, [[-0.02, -0.05, 0], [-0.01, 0, 0], [-0.02, 0.05, 0], [-0.01, 0, 0], [-0.02, -0.05, 0]]),
+    qTrack('leftThigh', wT, [[0.46, 0, 0], [-0.06, 0, 0], [-0.46, 0, 0], [0.22, 0, 0], [0.46, 0, 0]]),
+    qTrack('rightThigh', wT, [[-0.46, 0, 0], [0.22, 0, 0], [0.46, 0, 0], [-0.06, 0, 0], [-0.46, 0, 0]]),
+    qTrack('leftShin', wT, [[0.08, 0, 0], [0.08, 0, 0], [0.58, 0, 0], [0.34, 0, 0], [0.08, 0, 0]]),
+    qTrack('rightShin', wT, [[0.58, 0, 0], [0.34, 0, 0], [0.08, 0, 0], [0.08, 0, 0], [0.58, 0, 0]]),
+    // Heel-to-toe ankle pitch roll!
+    qTrack('leftFoot', wT, [[-0.22, 0, 0], [0.04, 0, 0], [0.28, 0, 0], [-0.08, 0, 0], [-0.22, 0, 0]]),
+    qTrack('rightFoot', wT, [[0.28, 0, 0], [-0.08, 0, 0], [-0.22, 0, 0], [0.04, 0, 0], [0.28, 0, 0]]),
+    qTrack('leftUpperArm', wT, [[-0.42, 0, 0.09], [0, 0, 0.09], [0.42, 0, 0.09], [0, 0, 0.09], [-0.42, 0, 0.09]]),
+    qTrack('rightUpperArm', wT, [[0.42, 0, -0.09], [0, 0, -0.09], [-0.42, 0, -0.09], [0, 0, -0.09], [0.42, 0, -0.09]]),
+    qTrack('leftForearm', wT, [[-0.44, 0, 0], [-0.26, 0, 0], [-0.14, 0, 0], [-0.28, 0, 0], [-0.44, 0, 0]]),
+    qTrack('rightForearm', wT, [[-0.14, 0, 0], [-0.28, 0, 0], [-0.44, 0, 0], [-0.26, 0, 0], [-0.14, 0, 0]]),
   ]);
 
-  // 3. RUN (fast agile athletic stride with forward lean & high knee drive)
-  const runT = [0, 0.16, 0.32, 0.48, 0.64];
-  const runClip = new THREE.AnimationClip('run', 0.64, [
-    posTrack('hip', runT, [
-      [0, 0.94, 0], [0, 1.02, 0], [0, 0.94, 0], [0, 1.02, 0], [0, 0.94, 0],
-    ]),
-    quatTrack('hip', runT, [[0.06, -0.1, 0.03], [0.05, 0, 0], [0.06, 0.1, -0.03], [0.05, 0, 0], [0.06, -0.1, 0.03]]),
-    quatTrack('spine', runT, [[0.24, 0.12, -0.02], [0.22, 0, 0], [0.24, -0.12, 0.02], [0.22, 0, 0], [0.24, 0.12, -0.02]]),
-    quatTrack('head', runT, [[-0.14, -0.04, 0], [-0.14, 0, 0], [-0.14, 0.04, 0], [-0.14, 0, 0], [-0.14, -0.04, 0]]),
-    quatTrack('leftHip', runT, [[0.92, 0, 0], [0.1, 0, 0], [-0.88, 0, 0], [0.28, 0, 0], [0.92, 0, 0]]),
-    quatTrack('rightHip', runT, [[-0.88, 0, 0], [0.28, 0, 0], [0.92, 0, 0], [0.1, 0, 0], [-0.88, 0, 0]]),
-    quatTrack('leftKnee', runT, [[0.18, 0, 0], [0.35, 0, 0], [1.22, 0, 0], [0.75, 0, 0], [0.18, 0, 0]]),
-    quatTrack('rightKnee', runT, [[1.22, 0, 0], [0.75, 0, 0], [0.18, 0, 0], [0.35, 0, 0], [1.22, 0, 0]]),
-    quatTrack('leftShoulder', runT, [[-0.9, 0, 0.1], [0, 0, 0.1], [0.9, 0, 0.1], [0, 0, 0.1], [-0.9, 0, 0.1]]),
-    quatTrack('rightShoulder', runT, [[0.9, 0, -0.1], [0, 0, -0.1], [-0.9, 0, -0.1], [0, 0, -0.1], [0.9, 0, -0.1]]),
-    quatTrack('leftElbow', runT, [[-1.12, 0, 0], [-0.96, 0, 0], [-0.85, 0, 0], [-0.96, 0, 0], [-1.12, 0, 0]]),
-    quatTrack('rightElbow', runT, [[-0.85, 0, 0], [-0.96, 0, 0], [-1.12, 0, 0], [-0.96, 0, 0], [-0.85, 0, 0]]),
+  // 3. RUN (fast agile athletic sprint with strong forward lean & toe push-off)
+  const rT = [0, 0.16, 0.32, 0.48, 0.64];
+  const run = new THREE.AnimationClip('run', 0.64, [
+    pTrack('hips', rT, [[0, 0.92, 0], [0, 1.01, 0], [0, 0.92, 0], [0, 1.01, 0], [0, 0.92, 0]]),
+    qTrack('hips', rT, [[0.08, -0.11, 0.03], [0.06, 0, 0], [0.08, 0.11, -0.03], [0.06, 0, 0], [0.08, -0.11, 0.03]]),
+    qTrack('spine', rT, [[0.14, 0.09, -0.02], [0.12, 0, 0], [0.14, -0.09, 0.02], [0.12, 0, 0], [0.14, 0.09, -0.02]]),
+    qTrack('chest', rT, [[0.11, 0.08, 0], [0.1, 0, 0], [0.11, -0.08, 0], [0.1, 0, 0], [0.11, 0.08, 0]]),
+    qTrack('head', rT, [[-0.16, -0.05, 0], [-0.15, 0, 0], [-0.16, 0.05, 0], [-0.15, 0, 0], [-0.16, -0.05, 0]]),
+    qTrack('leftThigh', rT, [[0.92, 0, 0], [0.08, 0, 0], [-0.88, 0, 0], [0.3, 0, 0], [0.92, 0, 0]]),
+    qTrack('rightThigh', rT, [[-0.88, 0, 0], [0.3, 0, 0], [0.92, 0, 0], [0.08, 0, 0], [-0.88, 0, 0]]),
+    qTrack('leftShin', rT, [[0.18, 0, 0], [0.32, 0, 0], [1.24, 0, 0], [0.78, 0, 0], [0.18, 0, 0]]),
+    qTrack('rightShin', rT, [[1.24, 0, 0], [0.78, 0, 0], [0.18, 0, 0], [0.32, 0, 0], [1.24, 0, 0]]),
+    qTrack('leftFoot', rT, [[-0.25, 0, 0], [0.1, 0, 0], [0.38, 0, 0], [-0.05, 0, 0], [-0.25, 0, 0]]),
+    qTrack('rightFoot', rT, [[0.38, 0, 0], [-0.05, 0, 0], [-0.25, 0, 0], [0.1, 0, 0], [0.38, 0, 0]]),
+    qTrack('leftUpperArm', rT, [[-0.92, 0, 0.1], [0, 0, 0.1], [0.92, 0, 0.1], [0, 0, 0.1], [-0.92, 0, 0.1]]),
+    qTrack('rightUpperArm', rT, [[0.92, 0, -0.1], [0, 0, -0.1], [-0.92, 0, -0.1], [0, 0, -0.1], [0.92, 0, -0.1]]),
+    qTrack('leftForearm', rT, [[-1.18, 0, 0], [-0.98, 0, 0], [-0.88, 0, 0], [-0.98, 0, 0], [-1.18, 0, 0]]),
+    qTrack('rightForearm', rT, [[-0.88, 0, 0], [-0.98, 0, 0], [-1.18, 0, 0], [-0.98, 0, 0], [-0.88, 0, 0]]),
   ]);
 
-  // 4. JUMP (athletic GTA jump pose with knee tuck & balancing arms)
+  // 4. JUMP
   const jT = [0, 0.28, 0.6];
-  const jumpClip = new THREE.AnimationClip('jump', 0.6, [
-    posTrack('hip', jT, [[0, 0.94, 0], [0, 0.98, 0], [0, 0.94, 0]]),
-    quatTrack('spine', jT, [[0.14, 0, 0], [0.06, 0, 0], [0.18, 0, 0]]),
-    quatTrack('head', jT, [[-0.08, 0, 0], [0, 0, 0], [0.04, 0, 0]]),
-    quatTrack('leftHip', jT, [[-0.65, 0, 0.08], [-0.45, 0, 0.1], [-0.28, 0, 0.06]]),
-    quatTrack('rightHip', jT, [[0.24, 0, -0.08], [-0.15, 0, -0.1], [-0.28, 0, -0.06]]),
-    quatTrack('leftKnee', jT, [[1.15, 0, 0], [0.85, 0, 0], [0.32, 0, 0]]),
-    quatTrack('rightKnee', jT, [[0.45, 0, 0], [0.55, 0, 0], [0.32, 0, 0]]),
-    quatTrack('leftShoulder', jT, [[-0.75, 0, 0.45], [-0.55, 0, 0.65], [-0.25, 0, 0.3]]),
-    quatTrack('rightShoulder', jT, [[0.35, 0, -0.45], [-0.55, 0, -0.65], [-0.25, 0, -0.3]]),
-    quatTrack('leftElbow', jT, [[-0.65, 0, 0], [-0.5, 0, 0], [-0.35, 0, 0]]),
-    quatTrack('rightElbow', jT, [[-0.65, 0, 0], [-0.5, 0, 0], [-0.35, 0, 0]]),
+  const jump = new THREE.AnimationClip('jump', 0.6, [
+    pTrack('hips', jT, [[0, 0.94, 0], [0, 0.99, 0], [0, 0.94, 0]]),
+    qTrack('spine', jT, [[0.14, 0, 0], [0.06, 0, 0], [0.18, 0, 0]]),
+    qTrack('chest', jT, [[0.04, 0, 0], [0.02, 0, 0], [0.08, 0, 0]]),
+    qTrack('leftThigh', jT, [[-0.65, 0, 0.08], [-0.45, 0, 0.1], [-0.28, 0, 0.06]]),
+    qTrack('rightThigh', jT, [[0.24, 0, -0.08], [-0.15, 0, -0.1], [-0.28, 0, -0.06]]),
+    qTrack('leftShin', jT, [[1.15, 0, 0], [0.85, 0, 0], [0.32, 0, 0]]),
+    qTrack('rightShin', jT, [[0.45, 0, 0], [0.55, 0, 0], [0.32, 0, 0]]),
+    qTrack('leftUpperArm', jT, [[-0.75, 0, 0.45], [-0.55, 0, 0.65], [-0.25, 0, 0.3]]),
+    qTrack('rightUpperArm', jT, [[0.35, 0, -0.45], [-0.55, 0, -0.65], [-0.25, 0, -0.3]]),
+    qTrack('leftForearm', jT, [[-0.65, 0, 0], [-0.5, 0, 0], [-0.35, 0, 0]]),
+    qTrack('rightForearm', jT, [[-0.65, 0, 0], [-0.5, 0, 0], [-0.35, 0, 0]]),
   ]);
 
-  // 5. DEMBOW
+  // 5. ENTER VEHICLE (reach hand to open door handle, pivot hips, duck head & step in!)
+  const eT = [0, 0.18, 0.38, 0.62];
+  const enter_vehicle = new THREE.AnimationClip('enter_vehicle', 0.62, [
+    pTrack('hips', eT, [[0, 0.94, 0], [0, 0.9, 0.08], [0, 0.78, 0.16], [0, 0.62, 0.18]]),
+    qTrack('spine', eT, [[0, 0, 0], [0.16, -0.12, 0], [0.28, 0.08, 0], [0.14, 0, 0]]),
+    qTrack('chest', eT, [[0, 0, 0], [0.12, -0.18, 0], [0.18, 0.12, 0], [0.08, 0, 0]]),
+    qTrack('head', eT, [[0, 0, 0], [0.08, 0.1, 0], [0.18, 0, 0], [0, 0, 0]]),
+    qTrack('leftUpperArm', eT, [[0.04, 0, 0.1], [-0.95, 0.2, 0.22], [-0.75, 0.32, 0.18], [-1.05, 0.24, 0.15]]),
+    qTrack('leftForearm', eT, [[-0.2, 0, 0], [-0.28, 0, 0], [-0.62, 0, 0], [-0.48, 0, 0]]),
+    qTrack('rightUpperArm', eT, [[0.04, 0, -0.1], [-0.35, -0.1, -0.2], [-0.85, -0.22, -0.18], [-1.05, -0.24, -0.15]]),
+    qTrack('rightForearm', eT, [[-0.2, 0, 0], [-0.55, 0, 0], [-0.65, 0, 0], [-0.48, 0, 0]]),
+    qTrack('leftThigh', eT, [[0, 0, 0], [-0.42, 0, 0.1], [-1.05, 0, 0.12], [-1.32, 0, 0]]),
+    qTrack('leftShin', eT, [[0, 0, 0], [0.65, 0, 0], [1.15, 0, 0], [1.12, 0, 0]]),
+    qTrack('rightThigh', eT, [[0, 0, 0], [0.1, 0, 0], [-0.72, 0, 0], [-1.32, 0, 0]]),
+    qTrack('rightShin', eT, [[0, 0, 0], [0.15, 0, 0], [0.9, 0, 0], [1.12, 0, 0]]),
+  ]);
+
+  // 6. EXIT VEHICLE (push door, swing legs out, stand upright!)
+  const exT = [0, 0.22, 0.45];
+  const exit_vehicle = new THREE.AnimationClip('exit_vehicle', 0.45, [
+    pTrack('hips', exT, [[0, 0.68, 0], [0, 0.85, 0.08], [0, 0.94, 0]]),
+    qTrack('spine', exT, [[0.22, 0.15, 0], [0.14, 0, 0], [0.02, 0, 0]]),
+    qTrack('leftUpperArm', exT, [[-0.95, 0.2, 0.2], [-0.45, 0.1, 0.24], [0.05, 0, 0.11]]),
+    qTrack('rightUpperArm', exT, [[-0.8, -0.2, -0.2], [-0.35, -0.1, -0.2], [0.05, 0, -0.11]]),
+    qTrack('leftThigh', exT, [[-0.95, 0, 0.1], [-0.28, 0, 0.05], [0, 0, 0]]),
+    qTrack('leftShin', exT, [[0.92, 0, 0], [0.28, 0, 0], [0.03, 0, 0]]),
+    qTrack('rightThigh', exT, [[-0.82, 0, -0.08], [-0.22, 0, -0.05], [0, 0, 0]]),
+    qTrack('rightShin', exT, [[0.85, 0, 0], [0.24, 0, 0], [0.03, 0, 0]]),
+  ]);
+
+  // 7. PUNCH RIGHT (explosive right cross with hip/chest torque, guard hand up!)
+  const prT = [0, 0.09, 0.17, 0.3, 0.42];
+  const punch_right = new THREE.AnimationClip('punch_right', 0.42, [
+    pTrack('hips', prT, [[0, 0.92, 0], [0, 0.9, -0.04], [0, 0.91, 0.12], [0, 0.92, 0.04], [0, 0.94, 0]]),
+    qTrack('hips', prT, [[0, -0.18, 0], [0, -0.45, 0], [0, 0.38, 0], [0, 0.16, 0], [0, 0, 0]]),
+    qTrack('spine', prT, [[0.08, -0.1, 0], [0.08, -0.28, 0], [0.16, 0.36, 0], [0.1, 0.12, 0], [0.02, 0, 0]]),
+    qTrack('chest', prT, [[0.06, -0.12, 0], [0.06, -0.32, 0], [0.14, 0.42, 0], [0.06, 0.14, 0], [0, 0, 0]]),
+    qTrack('head', prT, [[-0.08, 0.25, 0], [-0.08, 0.55, 0], [-0.1, -0.58, 0], [-0.04, -0.22, 0], [0, 0, 0]]),
+    qTrack('rightUpperArm', prT, [[-0.85, 0, -0.28], [-0.65, -0.32, -0.48], [-1.58, 0.12, -0.06], [-1.1, 0.05, -0.16], [-0.55, 0, -0.18]]),
+    qTrack('rightForearm', prT, [[-1.55, 0, 0], [-1.72, 0, 0], [-0.08, 0, 0], [-0.95, 0, 0], [-1.15, 0, 0]]),
+    qTrack('leftUpperArm', prT, [[-0.95, 0.25, 0.22], [-0.88, 0.28, 0.22], [-1.02, 0.35, 0.28], [-0.92, 0.25, 0.22], [-0.55, 0, 0.18]]),
+    qTrack('leftForearm', prT, [[-1.7, 0, 0], [-1.72, 0, 0], [-1.85, 0, 0], [-1.62, 0, 0], [-1.15, 0, 0]]),
+    qTrack('leftThigh', prT, [[-0.25, 0, 0.08], [-0.32, 0, 0.08], [-0.46, 0, 0.08], [-0.28, 0, 0.05], [0, 0, 0.03]]),
+    qTrack('rightThigh', prT, [[0.25, 0, -0.08], [0.32, 0, -0.08], [0.42, 0, -0.08], [0.22, 0, -0.05], [0, 0, -0.03]]),
+    qTrack('leftShin', prT, [[0.24, 0, 0], [0.32, 0, 0], [0.45, 0, 0], [0.24, 0, 0], [0.03, 0, 0]]),
+    qTrack('rightShin', prT, [[0.18, 0, 0], [0.22, 0, 0], [0.15, 0, 0], [0.16, 0, 0], [0.03, 0, 0]]),
+  ]);
+
+  // 8. PUNCH LEFT (snappy left jab/hook combo follow-up!)
+  const plT = [0, 0.08, 0.16, 0.29, 0.42];
+  const punch_left = new THREE.AnimationClip('punch_left', 0.42, [
+    pTrack('hips', plT, [[0, 0.92, 0], [0, 0.91, -0.03], [0, 0.91, 0.14], [0, 0.92, 0.04], [0, 0.94, 0]]),
+    qTrack('hips', plT, [[0, 0.18, 0], [0, 0.42, 0], [0, -0.36, 0], [0, -0.14, 0], [0, 0, 0]]),
+    qTrack('spine', plT, [[0.08, 0.12, 0], [0.08, 0.26, 0], [0.16, -0.34, 0], [0.08, -0.12, 0], [0.02, 0, 0]]),
+    qTrack('chest', plT, [[0.06, 0.14, 0], [0.06, 0.3, 0], [0.14, -0.4, 0], [0.06, -0.12, 0], [0, 0, 0]]),
+    qTrack('head', plT, [[-0.08, -0.25, 0], [-0.08, -0.5, 0], [-0.1, 0.54, 0], [-0.04, 0.18, 0], [0, 0, 0]]),
+    qTrack('leftUpperArm', plT, [[-0.85, 0, 0.28], [-0.62, 0.3, 0.48], [-1.58, -0.12, 0.06], [-1.08, -0.05, 0.16], [-0.55, 0, 0.18]]),
+    qTrack('leftForearm', plT, [[-1.55, 0, 0], [-1.72, 0, 0], [-0.08, 0, 0], [-0.95, 0, 0], [-1.15, 0, 0]]),
+    qTrack('rightUpperArm', plT, [[-0.95, -0.25, -0.22], [-0.88, -0.28, -0.22], [-1.02, -0.35, -0.28], [-0.92, -0.25, -0.22], [-0.55, 0, -0.18]]),
+    qTrack('rightForearm', plT, [[-1.7, 0, 0], [-1.72, 0, 0], [-1.85, 0, 0], [-1.62, 0, 0], [-1.15, 0, 0]]),
+    qTrack('rightThigh', plT, [[-0.22, 0, -0.08], [-0.3, 0, -0.08], [-0.42, 0, -0.08], [-0.25, 0, -0.05], [0, 0, -0.03]]),
+    qTrack('leftThigh', plT, [[0.22, 0, 0.08], [0.3, 0, 0.08], [0.38, 0, 0.08], [0.22, 0, 0.05], [0, 0, 0.03]]),
+  ]);
+
+  // 9. KICK (powerful front/roundhouse kick with high chamber, snap extension & counter-lean!)
+  const kT = [0, 0.14, 0.24, 0.38, 0.56];
+  const kick = new THREE.AnimationClip('kick', 0.56, [
+    pTrack('hips', kT, [[0, 0.94, 0], [0, 0.92, 0], [0, 0.93, 0.08], [0, 0.92, 0.02], [0, 0.94, 0]]),
+    qTrack('hips', kT, [[0, 0, 0], [-0.14, -0.22, 0.08], [-0.24, -0.32, 0.18], [-0.1, -0.14, 0.06], [0, 0, 0]]),
+    qTrack('spine', kT, [[0, 0, 0], [-0.18, 0.12, -0.08], [-0.32, 0.22, -0.16], [-0.12, 0.08, -0.05], [0, 0, 0]]),
+    qTrack('head', kT, [[0, 0, 0], [0.24, 0.08, 0], [0.38, 0.06, 0.06], [0.16, 0, 0], [0, 0, 0]]),
+    qTrack('rightThigh', kT, [[0, 0, 0], [-1.25, -0.12, -0.16], [-1.62, -0.18, -0.22], [-0.95, -0.08, -0.12], [0, 0, -0.03]]),
+    qTrack('rightShin', kT, [[0.04, 0, 0], [1.45, 0, 0], [0.08, 0, 0], [0.92, 0, 0], [0.04, 0, 0]]),
+    qTrack('rightFoot', kT, [[0, 0, 0], [0.42, 0, 0], [-0.35, 0, 0], [0.2, 0, 0], [0, 0, 0]]),
+    qTrack('leftThigh', kT, [[0, 0, 0.03], [0.08, 0, 0.05], [0.12, 0, 0.08], [0.05, 0, 0.04], [0, 0, 0.03]]),
+    qTrack('leftUpperArm', kT, [[-0.5, 0, 0.2], [-0.85, 0.2, 0.42], [-0.35, 0.1, 0.65], [-0.65, 0.1, 0.3], [0.04, 0, 0.11]]),
+    qTrack('rightUpperArm', kT, [[-0.5, 0, -0.2], [-0.95, -0.2, -0.45], [-0.25, -0.2, -0.68], [-0.55, -0.1, -0.32], [0.04, 0, -0.11]]),
+    qTrack('leftForearm', kT, [[-1.0, 0, 0], [-1.35, 0, 0], [-1.15, 0, 0], [-1.05, 0, 0], [-0.18, 0, 0]]),
+    qTrack('rightForearm', kT, [[-1.0, 0, 0], [-1.35, 0, 0], [-1.05, 0, 0], [-1.05, 0, 0], [-0.18, 0, 0]]),
+  ]);
+
+  // 10. HIT REACT (authentic physical recoil stagger when punched/kicked!)
+  const hT = [0, 0.1, 0.26, 0.44];
+  const hit_react = new THREE.AnimationClip('hit_react', 0.44, [
+    pTrack('hips', hT, [[0, 0.94, 0], [0, 0.89, -0.12], [0, 0.91, -0.06], [0, 0.94, 0]]),
+    qTrack('spine', hT, [[0, 0, 0], [-0.36, 0.28, 0.12], [-0.18, 0.12, 0.05], [0, 0, 0]]),
+    qTrack('chest', hT, [[0, 0, 0], [-0.28, 0.22, 0.08], [-0.12, 0.08, 0.02], [0, 0, 0]]),
+    qTrack('head', hT, [[0, 0, 0], [-0.42, -0.38, -0.18], [-0.18, -0.12, -0.06], [0, 0, 0]]),
+    qTrack('leftUpperArm', hT, [[0.04, 0, 0.1], [-0.65, 0.2, 0.52], [-0.35, 0.1, 0.28], [0.04, 0, 0.1]]),
+    qTrack('rightUpperArm', hT, [[0.04, 0, -0.1], [-0.55, -0.2, -0.58], [-0.3, -0.1, -0.32], [0.04, 0, -0.1]]),
+    qTrack('leftThigh', hT, [[0, 0, 0], [0.35, 0, 0.08], [0.18, 0, 0.04], [0, 0, 0]]),
+    qTrack('rightThigh', hT, [[0, 0, 0], [-0.28, 0, -0.06], [-0.12, 0, -0.03], [0, 0, 0]]),
+  ]);
+
+  // 11. DRIVE CAR (seated gripping steering wheel)
+  const drive_car = new THREE.AnimationClip('drive_car', 1.0, [
+    pTrack('hips', [0, 1], [[0, 0.58, 0], [0, 0.58, 0]]),
+    qTrack('spine', [0, 1], [[0.1, 0, 0], [0.1, 0, 0]]),
+    qTrack('chest', [0, 1], [[0.06, 0, 0], [0.06, 0, 0]]),
+    qTrack('head', [0, 1], [[-0.08, 0, 0], [-0.08, 0, 0]]),
+    qTrack('leftThigh', [0, 1], [[-1.35, 0, 0], [-1.35, 0, 0]]),
+    qTrack('rightThigh', [0, 1], [[-1.35, 0, 0], [-1.35, 0, 0]]),
+    qTrack('leftShin', [0, 1], [[1.15, 0, 0], [1.15, 0, 0]]),
+    qTrack('rightShin', [0, 1], [[1.15, 0, 0], [1.15, 0, 0]]),
+    qTrack('leftUpperArm', [0, 1], [[-1.08, 0.25, 0.14], [-1.08, 0.25, 0.14]]),
+    qTrack('rightUpperArm', [0, 1], [[-1.08, -0.25, -0.14], [-1.08, -0.25, -0.14]]),
+    qTrack('leftForearm', [0, 1], [[-0.5, 0, 0], [-0.5, 0, 0]]),
+    qTrack('rightForearm', [0, 1], [[-0.5, 0, 0], [-0.5, 0, 0]]),
+  ]);
+
+  // 12. DRIVE MOTO (leaning forward gripping handlebars firmly!)
+  const drive_moto = new THREE.AnimationClip('drive_moto', 1.0, [
+    pTrack('hips', [0, 1], [[0, 0.86, 0], [0, 0.86, 0]]),
+    qTrack('spine', [0, 1], [[0.2, 0, 0], [0.2, 0, 0]]),
+    qTrack('chest', [0, 1], [[0.14, 0, 0], [0.14, 0, 0]]),
+    qTrack('head', [0, 1], [[-0.24, 0, 0], [-0.24, 0, 0]]),
+    qTrack('leftThigh', [0, 1], [[-0.74, 0, 0.28], [-0.74, 0, 0.28]]),
+    qTrack('rightThigh', [0, 1], [[-0.74, 0, -0.28], [-0.74, 0, -0.28]]),
+    qTrack('leftShin', [0, 1], [[1.15, 0, 0], [1.15, 0, 0]]),
+    qTrack('rightShin', [0, 1], [[1.15, 0, 0], [1.15, 0, 0]]),
+    qTrack('leftUpperArm', [0, 1], [[-1.02, 0.24, 0.22], [-1.02, 0.24, 0.22]]),
+    qTrack('rightUpperArm', [0, 1], [[-1.02, -0.24, -0.22], [-1.02, -0.24, -0.22]]),
+    qTrack('leftForearm', [0, 1], [[-0.48, 0, 0], [-0.48, 0, 0]]),
+    qTrack('rightForearm', [0, 1], [[-0.48, 0, 0], [-0.48, 0, 0]]),
+  ]);
+
+  // 13. DANCE
+  const dance = new THREE.AnimationClip('dance', 1.2, [
+    pTrack('hips', [0, 0.3, 0.6, 0.9, 1.2], [[0, 0.92, 0], [0, 0.96, 0], [0, 0.92, 0], [0, 0.96, 0], [0, 0.92, 0]]),
+    qTrack('spine', [0, 0.6, 1.2], [[0.04, 0.14, 0.06], [0.04, -0.14, -0.06], [0.04, 0.14, 0.06]]),
+    qTrack('chest', [0, 0.6, 1.2], [[0.04, 0.12, 0.04], [0.04, -0.12, -0.04], [0.04, 0.12, 0.04]]),
+    qTrack('head', [0, 0.3, 0.6, 0.9, 1.2], [[0.06, -0.12, 0], [-0.06, 0, 0], [0.06, 0.12, 0], [-0.06, 0, 0], [0.06, -0.12, 0]]),
+    qTrack('leftUpperArm', [0, 0.6, 1.2], [[-0.65, 0.1, 0.35], [-0.25, 0.1, 0.35], [-0.65, 0.1, 0.35]]),
+    qTrack('rightUpperArm', [0, 0.6, 1.2], [[-0.25, -0.1, -0.35], [-0.65, -0.1, -0.35], [-0.25, -0.1, -0.35]]),
+    qTrack('leftForearm', [0, 1.2], [[-0.65, 0, 0], [-0.65, 0, 0]]),
+    qTrack('rightForearm', [0, 1.2], [[-0.65, 0, 0], [-0.65, 0, 0]]),
+    qTrack('leftThigh', [0, 0.6, 1.2], [[0.14, 0, 0.05], [-0.14, 0, 0.05], [0.14, 0, 0.05]]),
+    qTrack('rightThigh', [0, 0.6, 1.2], [[-0.14, 0, -0.05], [0.14, 0, -0.05], [-0.14, 0, -0.05]]),
+    qTrack('leftShin', [0, 1.2], [[0.14, 0, 0], [0.14, 0, 0]]),
+    qTrack('rightShin', [0, 1.2], [[0.14, 0, 0], [0.14, 0, 0]]),
+  ]);
+
+  // 14. DEMBOW
   const dT = [0, 0.25, 0.5, 0.75, 1.0];
-  const dembowClip = new THREE.AnimationClip('dembow', 1.0, [
-    posTrack('hip', dT, [[0, 0.92, 0], [0, 0.97, 0], [0, 0.92, 0], [0, 0.97, 0], [0, 0.92, 0]]),
-    quatTrack('spine', dT, [[0.18, 0.16, 0.06], [0.24, 0, 0], [0.18, -0.16, -0.06], [0.24, 0, 0], [0.18, 0.16, 0.06]]),
-    quatTrack('head', dT, [[0.14, 0.1, 0], [-0.1, 0, 0], [0.14, -0.1, 0], [-0.1, 0, 0], [0.14, 0.1, 0]]),
-    quatTrack('leftShoulder', dT, [[-0.95, 0.3, 0.35], [-0.45, 0.3, 0.42], [-1.05, 0.3, 0.3], [-0.45, 0.3, 0.42], [-0.95, 0.3, 0.35]]),
-    quatTrack('leftElbow', dT, [[-0.85, 0, 0], [-0.6, 0, 0], [-0.85, 0, 0], [-0.6, 0, 0], [-0.85, 0, 0]]),
-    quatTrack('rightShoulder', dT, [[-1.35, -0.2, -0.15], [-1.2, -0.2, -0.15], [-1.35, -0.2, -0.15], [-1.2, -0.2, -0.15], [-1.35, -0.2, -0.15]]),
-    quatTrack('rightElbow', dT, [[-1.05, 0, 0], [-1.05, 0, 0], [-1.05, 0, 0], [-1.05, 0, 0], [-1.05, 0, 0]]),
-    quatTrack('leftHip', dT, [[0.16, 0, 0.06], [0, 0, 0.06], [-0.16, 0, 0.06], [0, 0, 0.06], [0.16, 0, 0.06]]),
-    quatTrack('rightHip', dT, [[-0.16, 0, -0.06], [0, 0, -0.06], [0.16, 0, -0.06], [0, 0, -0.06], [-0.16, 0, -0.06]]),
-    quatTrack('leftKnee', dT, [[0.2, 0, 0], [0.08, 0, 0], [0.2, 0, 0], [0.08, 0, 0], [0.2, 0, 0]]),
-    quatTrack('rightKnee', dT, [[0.2, 0, 0], [0.08, 0, 0], [0.2, 0, 0], [0.08, 0, 0], [0.2, 0, 0]]),
+  const dembow = new THREE.AnimationClip('dembow', 1.0, [
+    pTrack('hips', dT, [[0, 0.92, 0], [0, 0.97, 0], [0, 0.92, 0], [0, 0.97, 0], [0, 0.92, 0]]),
+    qTrack('spine', dT, [[0.1, 0.1, 0.04], [0.14, 0, 0], [0.1, -0.1, -0.04], [0.14, 0, 0], [0.1, 0.1, 0.04]]),
+    qTrack('chest', dT, [[0.08, 0.1, 0.03], [0.1, 0, 0], [0.08, -0.1, -0.03], [0.1, 0, 0], [0.08, 0.1, 0.03]]),
+    qTrack('head', dT, [[0.12, 0.1, 0], [-0.1, 0, 0], [0.12, -0.1, 0], [-0.1, 0, 0], [0.12, 0.1, 0]]),
+    qTrack('leftUpperArm', dT, [[-0.95, 0.3, 0.35], [-0.45, 0.3, 0.42], [-1.05, 0.3, 0.3], [-0.45, 0.3, 0.42], [-0.95, 0.3, 0.35]]),
+    qTrack('leftForearm', dT, [[-0.85, 0, 0], [-0.6, 0, 0], [-0.85, 0, 0], [-0.6, 0, 0], [-0.85, 0, 0]]),
+    qTrack('rightUpperArm', dT, [[-1.35, -0.2, -0.15], [-1.2, -0.2, -0.15], [-1.35, -0.2, -0.15], [-1.2, -0.2, -0.15], [-1.35, -0.2, -0.15]]),
+    qTrack('rightForearm', dT, [[-1.05, 0, 0], [-1.05, 0, 0], [-1.05, 0, 0], [-1.05, 0, 0], [-1.05, 0, 0]]),
   ]);
 
-  // 6. DANCE
-  const danceClip = new THREE.AnimationClip('dance', 1.2, [
-    posTrack('hip', [0, 0.3, 0.6, 0.9, 1.2], [[0, 0.92, 0], [0, 0.96, 0], [0, 0.92, 0], [0, 0.96, 0], [0, 0.92, 0]]),
-    quatTrack('spine', [0, 0.6, 1.2], [[0.06, 0.22, 0.09], [0.06, -0.22, -0.09], [0.06, 0.22, 0.09]]),
-    quatTrack('head', [0, 0.3, 0.6, 0.9, 1.2], [[0.08, -0.14, 0], [-0.08, 0, 0], [0.08, 0.14, 0], [-0.08, 0, 0], [0.08, -0.14, 0]]),
-    quatTrack('leftShoulder', [0, 0.6, 1.2], [[-0.65, 0.1, 0.35], [-0.25, 0.1, 0.35], [-0.65, 0.1, 0.35]]),
-    quatTrack('rightShoulder', [0, 0.6, 1.2], [[-0.25, -0.1, -0.35], [-0.65, -0.1, -0.35], [-0.25, -0.1, -0.35]]),
-    quatTrack('leftElbow', [0, 1.2], [[-0.65, 0, 0], [-0.65, 0, 0]]),
-    quatTrack('rightElbow', [0, 1.2], [[-0.65, 0, 0], [-0.65, 0, 0]]),
-    quatTrack('leftHip', [0, 0.6, 1.2], [[0.14, 0, 0.05], [-0.14, 0, 0.05], [0.14, 0, 0.05]]),
-    quatTrack('rightHip', [0, 0.6, 1.2], [[-0.14, 0, -0.05], [0.14, 0, -0.05], [-0.14, 0, -0.05]]),
-    quatTrack('leftKnee', [0, 1.2], [[0.14, 0, 0], [0.14, 0, 0]]),
-    quatTrack('rightKnee', [0, 1.2], [[0.14, 0, 0], [0.14, 0, 0]]),
-  ]);
-
-  // 7. GUITAR
+  // 15. GUITAR
   const gT = [0, 0.2, 0.4, 0.6, 0.8];
-  const guitarClip = new THREE.AnimationClip('guitar', 0.8, [
-    posTrack('hip', gT, [[0, 0.94, 0], [0, 0.955, 0], [0, 0.94, 0], [0, 0.955, 0], [0, 0.94, 0]]),
-    quatTrack('spine', gT, [[0.08, 0.08, 0.03], [0.08, 0, 0], [0.08, -0.08, -0.02], [0.08, 0, 0], [0.08, 0.08, 0.03]]),
-    quatTrack('head', gT, [[0.14, 0.14, 0.04], [0.12, 0, 0], [0.14, -0.14, -0.04], [0.12, 0, 0], [0.14, 0.14, 0.04]]),
-    quatTrack('leftShoulder', gT, [[-0.65, 0.42, 0.3], [-0.65, 0.42, 0.3], [-0.65, 0.42, 0.3], [-0.65, 0.42, 0.3], [-0.65, 0.42, 0.3]]),
-    quatTrack('leftElbow', gT, [[-0.75, 0, 0], [-0.75, 0, 0], [-0.75, 0, 0], [-0.75, 0, 0], [-0.75, 0, 0]]),
-    quatTrack('rightShoulder', gT, [[-0.52, -0.25, -0.12], [-0.52, -0.25, -0.12], [-0.52, -0.25, -0.12], [-0.52, -0.25, -0.12], [-0.52, -0.25, -0.12]]),
-    quatTrack('rightElbow', gT, [[-0.55, 0, 0], [-1.05, 0, 0], [-0.55, 0, 0], [-1.05, 0, 0], [-0.55, 0, 0]]),
+  const guitar = new THREE.AnimationClip('guitar', 0.8, [
+    pTrack('hips', gT, [[0, 0.94, 0], [0, 0.955, 0], [0, 0.94, 0], [0, 0.955, 0], [0, 0.94, 0]]),
+    qTrack('spine', gT, [[0.06, 0.06, 0.02], [0.06, 0, 0], [0.06, -0.06, -0.02], [0.06, 0, 0], [0.06, 0.06, 0.02]]),
+    qTrack('head', gT, [[0.14, 0.14, 0.04], [0.12, 0, 0], [0.14, -0.14, -0.04], [0.12, 0, 0], [0.14, 0.14, 0.04]]),
+    qTrack('leftUpperArm', gT, [[-0.65, 0.42, 0.3], [-0.65, 0.42, 0.3], [-0.65, 0.42, 0.3], [-0.65, 0.42, 0.3], [-0.65, 0.42, 0.3]]),
+    qTrack('leftForearm', gT, [[-0.75, 0, 0], [-0.75, 0, 0], [-0.75, 0, 0], [-0.75, 0, 0], [-0.75, 0, 0]]),
+    qTrack('rightUpperArm', gT, [[-0.52, -0.25, -0.12], [-0.52, -0.25, -0.12], [-0.52, -0.25, -0.12], [-0.52, -0.25, -0.12], [-0.52, -0.25, -0.12]]),
+    qTrack('rightForearm', gT, [[-0.55, 0, 0], [-1.05, 0, 0], [-0.55, 0, 0], [-1.05, 0, 0], [-0.55, 0, 0]]),
+  ]);
+
+  // 16. SPEAKING JAW LIP-SYNC CLIP (pure AnimationMixer keyframe curve!)
+  const talkClip = new THREE.AnimationClip('talk', 0.9, [
+    qTrack('jaw', [0, 0.14, 0.28, 0.42, 0.56, 0.72, 0.9], [
+      [0, 0, 0], [0.22, 0, 0], [0.05, 0, 0], [0.26, 0, 0], [0.08, 0, 0], [0.18, 0, 0], [0, 0, 0],
+    ]),
   ]);
 
   sharedClips = {
-    idle: idleClip,
-    walk: walkClip,
-    run: runClip,
-    jump: jumpClip,
-    dance: danceClip,
-    dembow: dembowClip,
-    guitar: guitarClip,
+    idle,
+    walk,
+    run,
+    jump,
+    enter_vehicle,
+    exit_vehicle,
+    punch_right,
+    punch_left,
+    kick,
+    hit_react,
+    drive_car,
+    drive_moto,
+    dance,
+    dembow,
+    guitar,
   };
-  return sharedClips;
+  sharedTalkClip = talkClip;
+  return { clips: sharedClips, talkClip };
 }
 
-function createHand(skinMat: THREE.Material, isLeft: boolean): THREE.Group {
-  const hand = new THREE.Group();
-  const palm = new THREE.Mesh(sharedGeos.palm!, skinMat);
+function buildArticulatedHand(skinMat: THREE.Material, isLeft: boolean) {
+  const palm = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.072, 0.024), skinMat);
   palm.position.set(0, -0.036, 0);
   palm.castShadow = true;
-  hand.add(palm);
 
-  const fingerX = [-0.02, -0.007, 0.007, 0.02];
-  const fingerLen = [0.88, 1.02, 0.96, 0.78];
-  const fingerCurl = [0.22, 0.18, 0.25, 0.34];
+  const fingers: THREE.Group[] = [];
+  const fingerX = [-0.021, -0.007, 0.007, 0.021];
+  const fingerLen = [0.044, 0.052, 0.049, 0.039];
+  const fGeo = new THREE.CapsuleGeometry(0.0072, 0.036, 4, 6);
 
   for (let i = 0; i < 4; i++) {
-    const f = new THREE.Mesh(sharedGeos.finger!, skinMat);
-    f.scale.set(1, fingerLen[i], 1);
-    f.position.set(fingerX[i], -0.092 - (fingerLen[i] - 1) * 0.015, 0.008);
-    f.rotation.x = fingerCurl[i];
-    hand.add(f);
+    const fGroup = new THREE.Group();
+    fGroup.position.set(fingerX[i], -0.068, 0.004);
+    const fMesh = new THREE.Mesh(fGeo, skinMat);
+    fMesh.scale.set(1, fingerLen[i] / 0.048, 1);
+    fMesh.position.set(0, -fingerLen[i] * 0.45, 0);
+    fGroup.add(fMesh);
+    fingers.push(fGroup);
   }
 
-  const thumb = new THREE.Mesh(sharedGeos.finger!, skinMat);
-  thumb.scale.set(1.15, 0.76, 1.15);
   const side = isLeft ? 1 : -1;
-  thumb.position.set(side * 0.034, -0.048, 0.016);
-  thumb.rotation.z = side * -0.62;
-  thumb.rotation.x = 0.28;
-  hand.add(thumb);
+  const thumb = new THREE.Group();
+  thumb.position.set(side * 0.032, -0.04, 0.012);
+  thumb.rotation.z = side * -0.58;
+  const tMesh = new THREE.Mesh(fGeo, skinMat);
+  tMesh.scale.set(1.15, 0.72, 1.15);
+  tMesh.position.set(0, -0.018, 0);
+  thumb.add(tMesh);
 
-  return hand;
-}
-
-function createSneaker(
-  shoeMat: THREE.Material,
-  soleMat: THREE.Material,
-  accentMat: THREE.Material
-): { foot: THREE.Group; soleMarker: THREE.Object3D } {
-  const foot = new THREE.Group();
-  const sole = new THREE.Mesh(sharedGeos.shoeSole!, soleMat);
-  sole.position.set(0, -0.044, 0.055);
-  sole.castShadow = true;
-  foot.add(sole);
-
-  const upper = new THREE.Mesh(sharedGeos.shoeUpper!, shoeMat);
-  upper.position.set(0, -0.012, 0.06);
-  upper.castShadow = true;
-  foot.add(upper);
-
-  const heel = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.058, 0.045), accentMat);
-  heel.position.set(0, -0.008, -0.048);
-  foot.add(heel);
-
-  const tongue = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.042, 0.05), soleMat);
-  tongue.position.set(0, 0.02, 0.055);
-  tongue.rotation.x = -0.35;
-  foot.add(tongue);
-
-  // Exact bottom center marker of sneaker sole for dynamic anti-sink foot clamping!
-  const soleMarker = new THREE.Object3D();
-  soleMarker.position.set(0, -0.058, 0.04);
-  foot.add(soleMarker);
-
-  return { foot, soleMarker };
+  return { palm, fingers, thumb };
 }
 
 export function createHumanRig(app: HumanAppearance, textures?: HumanTextures): HumanRig {
-  ensureSharedGeos();
-  const clips = ensureSharedClips();
-
+  const { clips, talkClip } = ensureClips();
+  const geosToDispose: THREE.BufferGeometry[] = [];
   const matsToDispose: THREE.Material[] = [];
+
+  const regGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    geosToDispose.push(g);
+    return g;
+  };
   const makeMat = (
     params: THREE.MeshStandardMaterialParameters | THREE.MeshPhysicalMaterialParameters,
     phys = false
@@ -421,202 +492,301 @@ export function createHumanRig(app: HumanAppearance, textures?: HumanTextures): 
     return m;
   };
 
-  // Real PBR textured skin with micro-pores & natural sheen
+  // Authentic PBR human skin material (roughness: 0.55, subtle warm sheen, pore texture)
   const skinMat = makeMat(
     {
       color: app.skinColor,
       map: textures?.skinMap,
       roughnessMap: textures?.skinRoughness,
-      roughness: 0.62,
+      roughness: 0.55,
       metalness: 0.02,
       sheen: 0.35,
-      sheenRoughness: 0.6,
-      sheenColor: new THREE.Color(app.skinColor).lerp(new THREE.Color('#ffbfa8'), 0.38),
+      sheenRoughness: 0.62,
+      sheenColor: new THREE.Color(app.skinColor).lerp(new THREE.Color('#ffbfa8'), 0.4),
     },
     true
   );
 
-  const shirtMat = makeMat({ color: app.shirtColor, roughness: 0.84, metalness: 0.02 });
+  const shirtMat = makeMat({ color: app.shirtColor, roughness: 0.82, metalness: 0.02 });
   const jacketMat = app.jacketColor
-    ? makeMat({ color: app.jacketColor, roughness: 0.56, metalness: 0.14 })
+    ? makeMat({ color: app.jacketColor, roughness: 0.54, metalness: 0.14 })
     : shirtMat;
-  const pantsMat = makeMat({ color: app.pantsColor, roughness: 0.88, metalness: 0.0 });
+  const pantsMat = makeMat({ color: app.pantsColor, roughness: 0.86, metalness: 0.0 });
   const shoeMat = makeMat({ color: app.shoeColor, roughness: 0.38, metalness: 0.08 });
   const soleMat = makeMat({ color: '#f8fafc', roughness: 0.68, metalness: 0.0 });
   const hairMat = makeMat({ color: app.hairColor, roughness: 0.78, metalness: 0.04 });
   const lipMat = makeMat(
-    { color: new THREE.Color(app.skinColor).lerp(new THREE.Color('#8c3c3c'), 0.58), roughness: 0.38, clearcoat: 0.25 },
+    {
+      color: new THREE.Color(app.skinColor).lerp(new THREE.Color('#8f3b3b'), 0.62),
+      roughness: 0.36,
+      clearcoat: 0.32,
+    },
     true
   );
-  const eyelidMat = makeMat({ color: new THREE.Color(app.skinColor).multiplyScalar(0.84), roughness: 0.55 });
-
-  // Glossy cornea/sclera eye material using procedural iris texture!
+  const eyelidMat = makeMat({
+    color: new THREE.Color(app.skinColor).multiplyScalar(0.84),
+    roughness: 0.54,
+  });
   const eyeMat = makeMat(
     textures?.eyeIris
-      ? {
-          map: textures.eyeIris,
-          roughness: 0.08,
-          metalness: 0.0,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.04,
-        }
-      : { color: '#f8fafc', roughness: 0.08, clearcoat: 1.0 },
+      ? { map: textures.eyeIris, roughness: 0.06, metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.03 }
+      : { color: '#f8fafc', roughness: 0.06, clearcoat: 1.0 },
     true
   );
-  const scleraSideMat = makeMat({ color: '#f5f3ef', roughness: 0.1, clearcoat: 0.9 }, true);
+  const scleraMat = makeMat({ color: '#f7f4f0', roughness: 0.08, clearcoat: 1.0 }, true);
 
   const root = new THREE.Group();
 
-  // Contact shadow disc placed directly at local ground y = 0.018!
+  // Contact shadow disc
   const shadowMat = makeMat({
     map: textures?.contactShadow,
     color: '#000000',
     transparent: true,
-    opacity: textures?.contactShadow ? 0.62 : 0.32,
+    opacity: textures?.contactShadow ? 0.6 : 0.32,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  const contactShadow = new THREE.Mesh(sharedGeos.shadowPlane!, shadowMat);
+  const shadowGeo = regGeo(new THREE.PlaneGeometry(0.95, 0.95));
+  shadowGeo.rotateX(-Math.PI / 2);
+  const contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
   contactShadow.position.y = 0.02;
   contactShadow.renderOrder = 2;
   root.add(contactShadow);
 
-  // Articulated character container (auto-grounded via Box3().setFromObject(model)!)
   const model = new THREE.Group();
   root.add(model);
 
-  const hip = new THREE.Group();
-  hip.name = 'hip';
-  hip.position.set(0, 0.94, 0);
-  model.add(hip);
+  // BUILD REAL 18-BONE HUMANOID SKELETON
+  const makeBone = (name: string, x: number, y: number, z: number, parent?: THREE.Object3D) => {
+    const b = new THREE.Bone();
+    b.name = name;
+    b.position.set(x, y, z);
+    if (parent) parent.add(b);
+    return b;
+  };
 
-  const pelvis = new THREE.Mesh(sharedGeos.pelvis!, pantsMat);
-  pelvis.castShadow = true;
-  hip.add(pelvis);
+  const hips = makeBone('hips', 0, 0.94, 0, model);            // 0
+  const spine = makeBone('spine', 0, 0.14, 0, hips);            // 1 (world 1.08)
+  const chest = makeBone('chest', 0, 0.18, 0, spine);           // 2 (world 1.26)
+  const neck = makeBone('neck', 0, 0.25, 0, chest);             // 3 (world 1.51)
+  const head = makeBone('head', 0, 0.12, 0.01, neck);           // 4 (world 1.63)
 
+  const leftUpperArm = makeBone('leftUpperArm', 0.215, 0.19, 0, chest);     // 5
+  const leftForearm = makeBone('leftForearm', 0, -0.27, 0, leftUpperArm);   // 6
+  const leftHand = makeBone('leftHand', 0, -0.25, 0, leftForearm);          // 7
+
+  const rightUpperArm = makeBone('rightUpperArm', -0.215, 0.19, 0, chest);  // 8
+  const rightForearm = makeBone('rightForearm', 0, -0.27, 0, rightUpperArm);// 9
+  const rightHand = makeBone('rightHand', 0, -0.25, 0, rightForearm);       // 10
+
+  const leftThigh = makeBone('leftThigh', 0.098, -0.04, 0, hips);           // 11
+  const leftShin = makeBone('leftShin', 0, -0.42, 0, leftThigh);            // 12
+  const leftFoot = makeBone('leftFoot', 0, -0.41, 0, leftShin);             // 13
+
+  const rightThigh = makeBone('rightThigh', -0.098, -0.04, 0, hips);        // 14
+  const rightShin = makeBone('rightShin', 0, -0.42, 0, rightThigh);         // 15
+  const rightFoot = makeBone('rightFoot', 0, -0.41, 0, rightShin);          // 16
+
+  const jaw = makeBone('jaw', 0, -0.046, 0.042, head);                      // 17
+
+  const bones: THREE.Bone[] = [
+    hips, spine, chest, neck, head,
+    leftUpperArm, leftForearm, leftHand,
+    rightUpperArm, rightForearm, rightHand,
+    leftThigh, leftShin, leftFoot,
+    rightThigh, rightShin, rightFoot,
+    jaw,
+  ];
+  const skeleton = new THREE.Skeleton(bones);
+
+  const attachSkinned = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
+    regGeo(geo);
+    const sm = new THREE.SkinnedMesh(geo, mat);
+    sm.castShadow = true;
+    sm.receiveShadow = true;
+    sm.frustumCulled = false;
+    sm.add(hips);
+    sm.bind(skeleton);
+    return sm;
+  };
+
+  model.updateMatrixWorld(true);
+
+  // 1. CONTINUOUS ORGANIC SKINNED TORSO (Pelvis -> Waist -> Chest -> Shoulders -> Neck base!)
+  const torsoGeo = createSkinnedTube([
+    { x: 0, y: 0.85, z: 0, rx: 0.145, rz: 0.105, b0: 0, b1: 0, w0: 1, w1: 0 },
+    { x: 0, y: 0.94, z: 0, rx: 0.168, rz: 0.118, b0: 0, b1: 1, w0: 0.85, w1: 0.15 },
+    { x: 0, y: 1.04, z: 0, rx: 0.155, rz: 0.108, b0: 0, b1: 1, w0: 0.35, w1: 0.65 },
+    { x: 0, y: 1.14, z: 0, rx: 0.165, rz: 0.112, b0: 1, b1: 2, w0: 0.65, w1: 0.35 },
+    { x: 0, y: 1.26, z: 0, rx: 0.188, rz: 0.128, b0: 1, b1: 2, w0: 0.25, w1: 0.75 },
+    { x: 0, y: 1.38, z: 0, rx: 0.214, rz: 0.132, b0: 2, b1: 2, w0: 1, w1: 0 },
+    { x: 0, y: 1.48, z: 0, rx: 0.175, rz: 0.108, b0: 2, b1: 3, w0: 0.8, w1: 0.2 },
+    { x: 0, y: 1.52, z: 0, rx: 0.068, rz: 0.064, b0: 3, b1: 2, w0: 0.7, w1: 0.3 },
+  ], 20);
+  const torsoMesh = new THREE.SkinnedMesh(regGeo(torsoGeo), app.jacketColor ? jacketMat : shirtMat);
+  torsoMesh.castShadow = true;
+  torsoMesh.receiveShadow = true;
+  torsoMesh.frustumCulled = false;
+  torsoMesh.bind(skeleton);
+  model.add(torsoMesh);
+
+  // Shirt front strip visible beneath open jacket!
+  if (app.jacketColor) {
+    const innerShirt = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.145, 0.48, 0.032)), shirtMat);
+    innerShirt.position.set(0, 0.08, 0.114);
+    chest.add(innerShirt);
+  }
+
+  // 2. CONTINUOUS ORGANIC SKINNED ARMS (smooth elbow bend!)
+  const makeArmMesh = (isLeft: boolean) => {
+    const x = isLeft ? 0.215 : -0.215;
+    const bU = isLeft ? 5 : 8;
+    const bF = isLeft ? 6 : 9;
+    const bH = isLeft ? 7 : 10;
+    const geo = createSkinnedTube([
+      { x, y: 1.47, z: 0, rx: 0.064, rz: 0.064, b0: 2, b1: bU, w0: 0.45, w1: 0.55 },
+      { x, y: 1.38, z: 0, rx: 0.058, rz: 0.058, b0: bU, b1: bU, w0: 1, w1: 0 },
+      { x, y: 1.24, z: 0, rx: 0.05, rz: 0.05, b0: bU, b1: bF, w0: 0.75, w1: 0.25 },
+      { x, y: 1.18, z: 0, rx: 0.047, rz: 0.047, b0: bU, b1: bF, w0: 0.5, w1: 0.5 },
+      { x, y: 1.12, z: 0, rx: 0.046, rz: 0.046, b0: bU, b1: bF, w0: 0.25, w1: 0.75 },
+      { x, y: 0.99, z: 0, rx: 0.038, rz: 0.038, b0: bF, b1: bH, w0: 0.85, w1: 0.15 },
+      { x, y: 0.93, z: 0, rx: 0.034, rz: 0.032, b0: bF, b1: bH, w0: 0.5, w1: 0.5 },
+    ], 14);
+    const mesh = new THREE.SkinnedMesh(regGeo(geo), app.jacketColor ? jacketMat : skinMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    mesh.bind(skeleton);
+    model.add(mesh);
+  };
+  makeArmMesh(true);
+  makeArmMesh(false);
+
+  // Short-sleeve cap when no jacket
+  if (!app.jacketColor) {
+    [leftUpperArm, rightUpperArm].forEach((b) => {
+      const sleeve = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.068, 0.059, 0.15, 14)), shirtMat);
+      sleeve.position.set(0, -0.045, 0);
+      b.add(sleeve);
+    });
+  }
+
+  // 3. CONTINUOUS ORGANIC SKINNED LEGS (smooth knee bend!)
+  const makeLegMesh = (isLeft: boolean) => {
+    const x = isLeft ? 0.098 : -0.098;
+    const bT = isLeft ? 11 : 14;
+    const bS = isLeft ? 12 : 15;
+    const bFt = isLeft ? 13 : 16;
+    const geo = createSkinnedTube([
+      { x, y: 0.93, z: 0, rx: 0.092, rz: 0.092, b0: 0, b1: bT, w0: 0.45, w1: 0.55 },
+      { x, y: 0.82, z: 0, rx: 0.088, rz: 0.088, b0: bT, b1: bT, w0: 1, w1: 0 },
+      { x, y: 0.64, z: 0, rx: 0.072, rz: 0.072, b0: bT, b1: bT, w0: 0.92, w1: 0.08 },
+      { x, y: 0.48, z: 0, rx: 0.062, rz: 0.064, b0: bT, b1: bS, w0: 0.5, w1: 0.5 },
+      { x, y: 0.34, z: 0, rx: 0.064, rz: 0.066, b0: bS, b1: bS, w0: 1, w1: 0 },
+      { x, y: 0.14, z: 0, rx: 0.046, rz: 0.048, b0: bS, b1: bFt, w0: 0.85, w1: 0.15 },
+      { x, y: 0.07, z: 0, rx: 0.044, rz: 0.046, b0: bS, b1: bFt, w0: 0.35, w1: 0.65 },
+    ], 16);
+    const mesh = new THREE.SkinnedMesh(regGeo(geo), pantsMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    mesh.bind(skeleton);
+    model.add(mesh);
+
+    if (app.isCargo) {
+      const pocket = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.032, 0.13, 0.11)), pantsMat);
+      pocket.position.set(isLeft ? 0.086 : -0.086, -0.22, 0);
+      (isLeft ? leftThigh : rightThigh).add(pocket);
+    }
+  };
+  makeLegMesh(true);
+  makeLegMesh(false);
+
+  // Belt & gold buckle on hips
   const belt = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.156, 0.156, 0.04, 16),
+    regGeo(new THREE.CylinderGeometry(0.168, 0.168, 0.042, 18)),
     makeMat({ color: '#18181b', roughness: 0.32, metalness: 0.38 })
   );
-  belt.scale.set(1.06, 1, 0.72);
-  belt.position.set(0, 0.085, 0);
-  hip.add(belt);
-
+  belt.scale.set(1.03, 1, 0.72);
+  belt.position.set(0, 0.075, 0);
+  hips.add(belt);
   const buckle = new THREE.Mesh(
-    new THREE.BoxGeometry(0.055, 0.044, 0.025),
+    regGeo(new THREE.BoxGeometry(0.056, 0.044, 0.025)),
     makeMat({ color: '#facc15', roughness: 0.18, metalness: 0.92 })
   );
-  buckle.position.set(0, 0.085, 0.118);
-  hip.add(buckle);
+  buckle.position.set(0, 0.075, 0.125);
+  hips.add(buckle);
 
-  const spine = new THREE.Group();
-  spine.name = 'spine';
-  spine.position.set(0, 0.09, 0);
-  hip.add(spine);
-
-  const torso = new THREE.Mesh(sharedGeos.torso!, shirtMat);
-  torso.castShadow = true;
-  torso.receiveShadow = true;
-  spine.add(torso);
-
-  if (app.jacketColor) {
-    const jacketLeft = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.44, 0.25), jacketMat);
-    jacketLeft.position.set(0.12, 0.26, -0.01);
-    jacketLeft.castShadow = true;
-    spine.add(jacketLeft);
-
-    const jacketRight = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.44, 0.25), jacketMat);
-    jacketRight.position.set(-0.12, 0.26, -0.01);
-    jacketRight.castShadow = true;
-    spine.add(jacketRight);
-
-    const jacketBack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.45, 0.08), jacketMat);
-    jacketBack.position.set(0, 0.265, -0.105);
-    jacketBack.castShadow = true;
-    spine.add(jacketBack);
-  }
-
+  // Cuban Gold Chain on chest
   if (app.hasChain) {
-    const goldMat = makeMat(
-      { color: app.chainColor || '#fbbf24', roughness: 0.16, metalness: 0.95 },
-      true
-    );
-    const chain = new THREE.Mesh(sharedGeos.chainLink!, goldMat);
-    chain.position.set(0, 0.465, 0.028);
-    chain.rotation.x = Math.PI * 0.42;
-    spine.add(chain);
-
-    const chain2 = new THREE.Mesh(sharedGeos.chainLink!, goldMat);
-    chain2.scale.set(1.22, 1.28, 1.15);
-    chain2.position.set(0, 0.42, 0.052);
-    chain2.rotation.x = Math.PI * 0.36;
-    spine.add(chain2);
-
+    const goldMat = makeMat({ color: app.chainColor || '#fbbf24', roughness: 0.16, metalness: 0.95 }, true);
+    const linkGeo = regGeo(new THREE.TorusGeometry(0.086, 0.011, 8, 20));
+    const c1 = new THREE.Mesh(linkGeo, goldMat);
+    c1.position.set(0, 0.18, 0.042);
+    c1.rotation.x = Math.PI * 0.4;
+    const c2 = new THREE.Mesh(linkGeo, goldMat);
+    c2.scale.set(1.22, 1.28, 1.15);
+    c2.position.set(0, 0.13, 0.068);
+    c2.rotation.x = Math.PI * 0.36;
     const pendant = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.032, 0),
-      makeMat({ color: '#fef08a', roughness: 0.08, metalness: 0.98, emissive: '#ca8a04', emissiveIntensity: 0.25 })
+      regGeo(new THREE.OctahedronGeometry(0.032, 0)),
+      makeMat({ color: '#fef08a', roughness: 0.08, metalness: 0.98, emissive: '#ca8a04', emissiveIntensity: 0.2 })
     );
     pendant.scale.set(1, 1.2, 0.45);
-    pendant.position.set(0, 0.335, 0.145);
-    spine.add(pendant);
+    pendant.position.set(0, 0.05, 0.145);
+    chest.add(c1, c2, pendant);
   }
 
-  const neck = new THREE.Mesh(sharedGeos.neck!, skinMat);
-  neck.position.set(0, 0.565, 0);
-  neck.castShadow = true;
-  spine.add(neck);
+  // Neck cylinder
+  const neckMesh = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.049, 0.058, 0.14, 14)), skinMat);
+  neckMesh.position.set(0, 0.05, 0);
+  neck.add(neckMesh);
 
-  // SCULPTED REALISTIC HEAD & FACE
-  const head = new THREE.Group();
-  head.name = 'head';
-  head.position.set(0, 0.688, 0.01);
-  spine.add(head);
-
-  const skull = new THREE.Mesh(sharedGeos.head!, skinMat);
+  // HEAD, EXPRESSIVE EYES, NOSE, SPEAKING JAW/LIPS & VOLUMINOUS HAIR
+  const headGeo = regGeo(new THREE.LatheGeometry([
+    new THREE.Vector2(0.005, -0.12),
+    new THREE.Vector2(0.046, -0.112),
+    new THREE.Vector2(0.075, -0.08),
+    new THREE.Vector2(0.096, -0.04),
+    new THREE.Vector2(0.105, 0.006),
+    new THREE.Vector2(0.106, 0.054),
+    new THREE.Vector2(0.087, 0.1),
+    new THREE.Vector2(0.048, 0.128),
+    new THREE.Vector2(0.005, 0.134),
+  ], 24));
+  headGeo.scale(0.95, 1.0, 1.06);
+  const skull = new THREE.Mesh(headGeo, skinMat);
   skull.castShadow = true;
   head.add(skull);
 
-  // Sculpted Nose (bridge + rounded tip + nostril wings)
-  const noseBridge = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.044, 0.028), skinMat);
-  noseBridge.position.set(0, 0.0, 0.108);
-  noseBridge.rotation.x = -0.2;
-  const noseTip = new THREE.Mesh(new THREE.SphereGeometry(0.0155, 10, 10), skinMat);
-  noseTip.scale.set(1.15, 0.82, 1.0);
-  noseTip.position.set(0, -0.022, 0.122);
-  const nostrilL = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 8, 8), skinMat);
-  nostrilL.position.set(0.014, -0.025, 0.114);
-  const nostrilR = nostrilL.clone();
-  nostrilR.position.x = -0.014;
-  head.add(noseBridge, noseTip, nostrilL, nostrilR);
+  // Nose
+  const nBridge = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.02, 0.044, 0.028)), skinMat);
+  nBridge.position.set(0, 0.0, 0.108);
+  nBridge.rotation.x = -0.2;
+  const nTip = new THREE.Mesh(regGeo(new THREE.SphereGeometry(0.0155, 10, 10)), skinMat);
+  nTip.scale.set(1.15, 0.82, 1.0);
+  nTip.position.set(0, -0.022, 0.122);
+  const nosL = new THREE.Mesh(regGeo(new THREE.SphereGeometry(0.0085, 8, 8)), skinMat);
+  nosL.position.set(0.014, -0.025, 0.114);
+  const nosR = nosL.clone();
+  nosR.position.x = -0.014;
+  head.add(nBridge, nTip, nosL, nosR);
 
-  // Sculpted Upper & Lower Lips
-  const upperLip = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), lipMat);
+  // Upper Lip (fixed) & Lower Lip (mounted on articulated `jaw` bone for speaking lip-sync!)
+  const upperLip = new THREE.Mesh(regGeo(new THREE.SphereGeometry(0.024, 10, 8)), lipMat);
   upperLip.scale.set(1.18, 0.34, 0.58);
-  upperLip.position.set(0, -0.056, 0.101);
-  const lowerLip = new THREE.Mesh(new THREE.SphereGeometry(0.025, 10, 8), lipMat);
+  upperLip.position.set(0, -0.054, 0.101);
+  head.add(upperLip);
+
+  const lowerLip = new THREE.Mesh(regGeo(new THREE.SphereGeometry(0.025, 10, 8)), lipMat);
   lowerLip.scale.set(1.08, 0.42, 0.64);
-  lowerLip.position.set(0, -0.066, 0.098);
-  head.add(upperLip, lowerLip);
+  lowerLip.position.set(0, -0.02, 0.056);
+  jaw.add(lowerLip);
 
-  // Subtle goatee / urban stubble line for mature realistic facial definition
-  const beardMat = makeMat({
-    color: app.hairColor,
-    roughness: 0.9,
-    transparent: true,
-    opacity: 0.28,
-  });
-  const stubble = new THREE.Mesh(
-    new THREE.SphereGeometry(0.086, 14, 10, -Math.PI * 0.45, Math.PI * 0.9, Math.PI * 0.58, Math.PI * 0.36),
-    beardMat
-  );
-  stubble.scale.set(0.92, 0.96, 1.02);
-  stubble.position.set(0, -0.036, 0.018);
-  head.add(stubble);
-
-  // Sculpted Ears
-  const earGeo = new THREE.SphereGeometry(0.026, 10, 8);
+  // Ears
+  const earGeo = regGeo(new THREE.SphereGeometry(0.026, 10, 8));
   earGeo.scale(0.42, 1.08, 0.72);
   const earL = new THREE.Mesh(earGeo, skinMat);
   earL.position.set(0.102, 0.002, -0.004);
@@ -624,71 +794,44 @@ export function createHumanRig(app: HumanAppearance, textures?: HumanTextures): 
   earR.position.set(-0.102, 0.002, -0.004);
   head.add(earL, earR);
 
-  // Realistic 3D Eyes (glossy cornea sphere + iris disc + upper/lower eyelids + arched brows!)
-  const irisGeo = new THREE.CircleGeometry(0.0165, 16);
-  const browGeo = new THREE.BoxGeometry(0.038, 0.0075, 0.012);
+  // Realistic 3D Eyes (glossy sclera + detailed iris + eyelids + brows!)
+  const irisGeo = regGeo(new THREE.CircleGeometry(0.0165, 16));
+  const browGeo = regGeo(new THREE.BoxGeometry(0.038, 0.0075, 0.012));
   [-0.035, 0.035].forEach((ex) => {
-    // White sclera sphere
-    const eyeball = new THREE.Mesh(new THREE.SphereGeometry(0.0175, 12, 10), scleraSideMat);
+    const eyeball = new THREE.Mesh(regGeo(new THREE.SphereGeometry(0.0175, 12, 10)), scleraMat);
     eyeball.scale.set(1.06, 0.84, 0.76);
     eyeball.position.set(ex, 0.022, 0.094);
-    head.add(eyeball);
-
-    // Detailed procedural iris + pupil + catchlight facing straight forward (+Z)
     const irisDisc = new THREE.Mesh(irisGeo, eyeMat);
     irisDisc.scale.set(1.0, 0.86, 1.0);
-    irisDisc.position.set(ex, 0.022, 0.1078);
-    head.add(irisDisc);
-
-    // Upper & lower sculpted eyelids wrapping slightly around eyeball
-    const lidTop = new THREE.Mesh(new THREE.TorusGeometry(0.017, 0.0038, 6, 12, Math.PI), eyelidMat);
+    irisDisc.position.set(ex, 0.022, 0.108);
+    const lidTop = new THREE.Mesh(regGeo(new THREE.TorusGeometry(0.017, 0.0038, 6, 12, Math.PI)), eyelidMat);
     lidTop.position.set(ex, 0.023, 0.102);
     lidTop.rotation.x = 0.25;
-    head.add(lidTop);
-
-    const lidBot = new THREE.Mesh(new THREE.TorusGeometry(0.0165, 0.0025, 6, 10, Math.PI), eyelidMat);
-    lidBot.position.set(ex, 0.02, 0.101);
-    lidBot.rotation.z = Math.PI;
-    head.add(lidBot);
-
-    // Defined arched eyebrow
     const brow = new THREE.Mesh(browGeo, hairMat);
     brow.position.set(ex, 0.046, 0.105);
     brow.rotation.z = ex > 0 ? -0.1 : 0.1;
     brow.rotation.y = ex > 0 ? 0.18 : -0.18;
-    head.add(brow);
+    head.add(eyeball, irisDisc, lidTop, brow);
   });
 
-  // Optional urban sunglasses (semi-transparent tinted visor lenses so realistic eyes stay subtly visible!)
   if (app.hasGlasses) {
-    const frameMat = makeMat({ color: '#111827', roughness: 0.22, metalness: 0.88 });
-    const lensMat = makeMat(
-      {
-        color: app.glassesColor || '#0f172a',
-        roughness: 0.06,
-        metalness: 0.65,
-        clearcoat: 1.0,
-        transparent: true,
-        opacity: 0.56,
-      },
-      true
-    );
-    const lensL = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.031, 0.008), lensMat);
-    lensL.position.set(0.036, 0.022, 0.12);
-    const lensR = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.031, 0.008), lensMat);
-    lensR.position.set(-0.036, 0.022, 0.12);
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.007, 0.009), frameMat);
-    bridge.position.set(0, 0.027, 0.121);
-    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.008, 0.112), frameMat);
-    armL.position.set(0.066, 0.024, 0.066);
-    const armR = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.008, 0.112), frameMat);
-    armR.position.set(-0.066, 0.024, 0.066);
-    head.add(lensL, lensR, bridge, armL, armR);
+    const fMat = makeMat({ color: '#111827', roughness: 0.22, metalness: 0.88 });
+    const lMat = makeMat({
+      color: app.glassesColor || '#0f172a', roughness: 0.06, metalness: 0.62,
+      clearcoat: 1.0, transparent: true, opacity: 0.56,
+    }, true);
+    const l1 = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.048, 0.03, 0.008)), lMat);
+    l1.position.set(0.036, 0.022, 0.12);
+    const l2 = l1.clone();
+    l2.position.x = -0.036;
+    const br = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.028, 0.007, 0.009)), fMat);
+    br.position.set(0, 0.027, 0.121);
+    head.add(l1, l2, br);
   }
 
-  // Sculpted Urban Hairstyles
+  // Voluminous 3D Dominican Hairstyles (fade, braids, curls, afro!)
   const hairBase = new THREE.Mesh(
-    new THREE.SphereGeometry(0.106, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
+    regGeo(new THREE.SphereGeometry(0.108, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52)),
     hairMat
   );
   hairBase.scale.set(0.96, 1.02, 1.08);
@@ -696,291 +839,250 @@ export function createHumanRig(app: HumanAppearance, textures?: HumanTextures): 
   head.add(hairBase);
 
   if (app.hairStyle === 'fade') {
-    const fadeTop = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.094, 0.028, 14), hairMat);
-    fadeTop.scale.set(0.95, 1, 1.06);
-    fadeTop.position.set(0, 0.118, 0.004);
-    head.add(fadeTop);
+    const top = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.088, 0.095, 0.032, 14)), hairMat);
+    top.scale.set(0.95, 1, 1.06);
+    top.position.set(0, 0.118, 0.004);
+    head.add(top);
   } else if (app.hairStyle === 'braids') {
     for (let i = -3; i <= 3; i++) {
-      const braid = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.009, 0.17, 6), hairMat);
-      braid.position.set(i * 0.025, -0.012, -0.098 + Math.abs(i) * 0.012);
+      const braid = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.011, 0.009, 0.18, 6)), hairMat);
+      braid.position.set(i * 0.026, -0.014, -0.098 + Math.abs(i) * 0.012);
       braid.rotation.x = 0.28;
       head.add(braid);
     }
   } else if (app.hairStyle === 'curls') {
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const curl = new THREE.Mesh(new THREE.SphereGeometry(0.029, 7, 7), hairMat);
-      curl.position.set(Math.cos(a) * 0.072, 0.112 + (i % 2) * 0.014, Math.sin(a) * 0.07 - 0.008);
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      const curl = new THREE.Mesh(regGeo(new THREE.SphereGeometry(0.031, 8, 8)), hairMat);
+      curl.position.set(Math.cos(a) * 0.072, 0.112 + (i % 2) * 0.016, Math.sin(a) * 0.07 - 0.008);
       head.add(curl);
+    }
+  } else if (app.hairStyle === 'afro') {
+    const afroMain = new THREE.Mesh(regGeo(new THREE.SphereGeometry(0.148, 18, 14)), hairMat);
+    afroMain.scale.set(1.06, 0.96, 1.04);
+    afroMain.position.set(0, 0.078, -0.02);
+    head.add(afroMain);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const puff = new THREE.Mesh(regGeo(new THREE.SphereGeometry(0.056, 8, 8)), hairMat);
+      puff.position.set(Math.cos(a) * 0.098, 0.1 + (i % 2) * 0.025, Math.sin(a) * 0.095 - 0.022);
+      head.add(puff);
     }
   }
 
-  // Curved Baseball Cap
   if (app.hasCap) {
     const capMat = makeMat({ color: app.capColor || '#0f172a', roughness: 0.72, metalness: 0.05 });
     const crown = new THREE.Mesh(
-      new THREE.SphereGeometry(0.111, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      regGeo(new THREE.SphereGeometry(0.112, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5)),
       capMat
     );
     crown.scale.set(0.98, 1.04, 1.1);
     crown.position.set(0, 0.04, -0.005);
     crown.castShadow = true;
-    head.add(crown);
-
     const visor = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.115, 0.118, 0.013, 18, 1, false, -Math.PI * 0.38, Math.PI * 0.76),
+      regGeo(new THREE.CylinderGeometry(0.115, 0.118, 0.013, 18, 1, false, -Math.PI * 0.38, Math.PI * 0.76)),
       capMat
     );
     visor.position.set(0, 0.056, 0.068);
     visor.rotation.x = 0.08;
     visor.castShadow = true;
-    head.add(visor);
+    head.add(crown, visor);
   }
 
-  const armOuterMat = app.jacketColor ? jacketMat : shirtMat;
+  // Articulated 5-finger hands!
+  const lh = buildArticulatedHand(skinMat, true);
+  leftHand.add(lh.palm, lh.thumb, ...lh.fingers);
+  const rh = buildArticulatedHand(skinMat, false);
+  rightHand.add(rh.palm, rh.thumb, ...rh.fingers);
 
-  const buildArm = (isLeft: boolean) => {
-    const side = isLeft ? 1 : -1;
-    const prefix = isLeft ? 'left' : 'right';
-    const shoulder = new THREE.Group();
-    shoulder.name = `${prefix}Shoulder`;
-    shoulder.position.set(side * 0.235, 0.445, 0);
-    spine.add(shoulder);
-
-    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.058, 0.16, 12), armOuterMat);
-    sleeve.position.set(0, -0.06, 0);
-    sleeve.castShadow = true;
-    shoulder.add(sleeve);
-
-    const upper = new THREE.Mesh(sharedGeos.upperArm!, app.jacketColor ? jacketMat : skinMat);
-    upper.castShadow = true;
-    shoulder.add(upper);
-
-    const elbow = new THREE.Group();
-    elbow.name = `${prefix}Elbow`;
-    elbow.position.set(0, -0.27, 0);
-    shoulder.add(elbow);
-
-    const forearm = new THREE.Mesh(sharedGeos.foreArm!, app.jacketColor ? jacketMat : skinMat);
-    forearm.castShadow = true;
-    elbow.add(forearm);
-
-    const hand = createHand(skinMat, isLeft);
-    hand.position.set(0, -0.245, 0);
-    elbow.add(hand);
-
-    return { shoulder, elbow, hand };
-  };
-
-  const leftArm = buildArm(true);
-  const rightArm = buildArm(false);
-
+  // Props (Mic / Guitar)
   if (app.prop === 'mic') {
-    const micGroup = new THREE.Group();
-    const handle = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.014, 0.012, 0.17, 10),
-      makeMat({ color: '#18181b', roughness: 0.35, metalness: 0.6 })
-    );
-    const grille = new THREE.Mesh(
-      new THREE.SphereGeometry(0.026, 12, 10),
-      makeMat({ color: '#d4af37', roughness: 0.22, metalness: 0.92 })
-    );
+    const mic = new THREE.Group();
+    const handle = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.014, 0.012, 0.17, 10)), makeMat({ color: '#18181b', roughness: 0.35, metalness: 0.6 }));
+    const grille = new THREE.Mesh(regGeo(new THREE.SphereGeometry(0.026, 12, 10)), makeMat({ color: '#d4af37', roughness: 0.22, metalness: 0.92 }));
     grille.position.set(0, 0.1, 0);
-    micGroup.add(handle, grille);
-    micGroup.position.set(0, -0.06, 0.03);
-    micGroup.rotation.x = Math.PI * 0.38;
-    rightArm.hand.add(micGroup);
+    mic.add(handle, grille);
+    mic.position.set(0, -0.055, 0.032);
+    mic.rotation.x = Math.PI * 0.38;
+    rightHand.add(mic);
   } else if (app.prop === 'guitar') {
     const guitar = new THREE.Group();
     const woodMat = makeMat({ color: '#92400e', roughness: 0.32, metalness: 0.12 });
-    const body1 = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.07, 18), woodMat);
-    body1.rotation.x = Math.PI / 2;
-    const body2 = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.07, 16), woodMat);
-    body2.rotation.x = Math.PI / 2;
-    body2.position.set(0.15, 0.08, 0);
-    const hole = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.055, 0.055, 0.074, 14),
-      makeMat({ color: '#1c1917', roughness: 0.9 })
-    );
-    hole.rotation.x = Math.PI / 2;
-    hole.position.set(0.06, 0.04, 0);
-    const gNeck = new THREE.Mesh(
-      new THREE.BoxGeometry(0.46, 0.042, 0.025),
-      makeMat({ color: '#451a03', roughness: 0.55 })
-    );
+    const b1 = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.16, 0.16, 0.07, 18)), woodMat);
+    b1.rotation.x = Math.PI / 2;
+    const b2 = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.12, 0.12, 0.07, 16)), woodMat);
+    b2.rotation.x = Math.PI / 2;
+    b2.position.set(0.15, 0.08, 0);
+    const gNeck = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.46, 0.042, 0.025)), makeMat({ color: '#451a03', roughness: 0.55 }));
     gNeck.position.set(0.42, 0.22, 0.01);
     gNeck.rotation.z = 0.45;
-    guitar.add(body1, body2, hole, gNeck);
-    guitar.position.set(-0.08, 0.16, 0.21);
+    guitar.add(b1, b2, gNeck);
+    guitar.position.set(-0.08, -0.04, 0.21);
     guitar.rotation.z = -0.15;
-    spine.add(guitar);
+    chest.add(guitar);
   }
 
-  const buildLeg = (isLeft: boolean) => {
-    const side = isLeft ? 1 : -1;
-    const prefix = isLeft ? 'left' : 'right';
-    const legHip = new THREE.Group();
-    legHip.name = `${prefix}Hip`;
-    legHip.position.set(side * 0.098, -0.05, 0);
-    hip.add(legHip);
-
-    const thigh = new THREE.Mesh(sharedGeos.thigh!, pantsMat);
-    thigh.castShadow = true;
-    legHip.add(thigh);
-
-    if (app.isCargo) {
-      const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.13, 0.11), pantsMat);
-      pocket.position.set(side * 0.082, -0.22, 0);
-      legHip.add(pocket);
-    }
-
-    const knee = new THREE.Group();
-    knee.name = `${prefix}Knee`;
-    knee.position.set(0, -0.41, 0);
-    legHip.add(knee);
-
-    const shin = new THREE.Mesh(sharedGeos.shin!, pantsMat);
-    shin.castShadow = true;
-    knee.add(shin);
-
-    const { foot, soleMarker } = createSneaker(shoeMat, soleMat, shirtMat);
-    foot.position.set(0, -0.415, 0);
-    knee.add(foot);
-
-    return { legHip, knee, soleMarker };
+  // Sneakers attached directly to foot bones (with exact sole bottom markers!)
+  const makeFoot = (bone: THREE.Bone) => {
+    const sole = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.098, 0.028, 0.245)), soleMat);
+    sole.position.set(0, -0.046, 0.056);
+    sole.castShadow = true;
+    const upperGeo = regGeo(new THREE.SphereGeometry(0.066, 12, 10));
+    upperGeo.scale(0.86, 0.72, 1.75);
+    const upper = new THREE.Mesh(upperGeo, shoeMat);
+    upper.position.set(0, -0.014, 0.06);
+    upper.castShadow = true;
+    const heel = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.088, 0.058, 0.045)), shirtMat);
+    heel.position.set(0, -0.01, -0.048);
+    bone.add(sole, upper, heel);
+    const marker = new THREE.Object3D();
+    marker.position.set(0, -0.06, 0.04);
+    bone.add(marker);
+    return marker;
   };
+  const leftSoleMarker = makeFoot(leftFoot);
+  const rightSoleMarker = makeFoot(rightFoot);
 
-  const leftLeg = buildLeg(true);
-  const rightLeg = buildLeg(false);
-
-  // Attach real THREE.AnimationMixer with crossfadeable clips!
+  // Attach real THREE.AnimationMixer to model!
   const mixer = new THREE.AnimationMixer(model);
-  const actions: Record<HumanClipName, THREE.AnimationAction> = {
-    idle: mixer.clipAction(clips.idle),
-    walk: mixer.clipAction(clips.walk),
-    run: mixer.clipAction(clips.run),
-    jump: mixer.clipAction(clips.jump),
-    dance: mixer.clipAction(clips.dance),
-    dembow: mixer.clipAction(clips.dembow),
-    guitar: mixer.clipAction(clips.guitar),
-  };
+  const actions = {} as Record<HumanClipName, THREE.AnimationAction>;
+  (Object.keys(clips) as HumanClipName[]).forEach((name) => {
+    const act = mixer.clipAction(clips[name]);
+    const isOneShot =
+      name === 'punch_right' ||
+      name === 'punch_left' ||
+      name === 'kick' ||
+      name === 'hit_react' ||
+      name === 'enter_vehicle' ||
+      name === 'exit_vehicle';
+    if (isOneShot) {
+      act.setLoop(THREE.LoopOnce, 1);
+      act.clampWhenFinished = true;
+    }
+    actions[name] = act;
+  });
   actions.idle.play();
+
+  // Lip-sync talking action running additively on jaw bone!
+  const talkAction = mixer.clipAction(talkClip);
+  talkAction.setEffectiveWeight(0);
+  talkAction.play();
+
   mixer.update(0);
 
-  // AUTOMATIC Box3 GROUNDING: position.y = -box.min.y so sneaker soles sit EXACTLY on y = 0!
+  // Automatic Box3 Grounding so shoe soles sit EXACTLY on y = 0!
   root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(model);
   const baseGroundOffset = -box.min.y;
   model.position.y = baseGroundOffset;
 
+  // Keep reference to avoid unused helper warning
+  void attachSkinned;
+
   return {
     root,
     model,
+    skeleton,
     contactShadow,
     baseGroundOffset,
-    hip,
+    hips,
     spine,
+    chest,
     head,
-    leftShoulder: leftArm.shoulder,
-    leftElbow: leftArm.elbow,
-    rightShoulder: rightArm.shoulder,
-    rightElbow: rightArm.elbow,
-    leftHip: leftLeg.legHip,
-    leftKnee: leftLeg.knee,
-    rightHip: rightLeg.legHip,
-    rightKnee: rightLeg.knee,
-    leftSoleMarker: leftLeg.soleMarker,
-    rightSoleMarker: rightLeg.soleMarker,
+    jaw,
+    leftHand,
+    rightHand,
+    leftFingers: lh.fingers,
+    rightFingers: rh.fingers,
+    leftThumb: lh.thumb,
+    rightThumb: rh.thumb,
+    leftSoleMarker,
+    rightSoleMarker,
+    handCurlSmooth: 0.18,
     headYawSmooth: 0,
     headPitchSmooth: 0,
     mixer,
     actions,
+    talkAction,
     activeClip: 'idle',
     dispose() {
       mixer.stopAllAction();
+      geosToDispose.forEach((g) => g.dispose());
       matsToDispose.forEach((m) => m.dispose());
     },
   };
 }
 
-// Smooth crossfading AnimationMixer controller + dynamic sole grounding + smooth head look-at!
+// Smooth crossFadeTo(next, 0.25, true) AnimationMixer updater + 5-finger hand pose + lip sync + sole grounding!
 export function updateHumanAnimation(
   rig: HumanRig,
-  mode: HumanAnimMode,
+  mode: HumanClipName,
   dt: number,
   speedRatio = 1,
   headYawTarget = 0,
-  headPitchTarget = 0
+  headPitchTarget = 0,
+  isSpeaking = false
 ) {
-  if (mode === 'drive_car') {
-    rig.model.position.y = rig.baseGroundOffset;
-    rig.contactShadow.visible = false;
-    rig.hip.position.set(0, 0.58, 0);
-    rig.hip.rotation.set(0, 0, 0);
-    rig.spine.rotation.set(0.12, 0, 0);
-    rig.head.rotation.set(-0.08, 0, 0);
-    rig.leftHip.rotation.set(-1.35, 0, 0);
-    rig.rightHip.rotation.set(-1.35, 0, 0);
-    rig.leftKnee.rotation.set(1.15, 0, 0);
-    rig.rightKnee.rotation.set(1.15, 0, 0);
-    rig.leftShoulder.rotation.set(-1.1, 0.25, 0.15);
-    rig.rightShoulder.rotation.set(-1.1, -0.25, -0.15);
-    rig.leftElbow.rotation.set(-0.5, 0, 0);
-    rig.rightElbow.rotation.set(-0.5, 0, 0);
-    return;
-  }
-
-  if (mode === 'drive_moto') {
-    rig.model.position.y = rig.baseGroundOffset;
-    rig.contactShadow.visible = false;
-    rig.hip.position.set(0, 0.86, 0);
-    rig.hip.rotation.set(0, 0, 0);
-    rig.spine.rotation.set(0.32, 0, 0);
-    rig.head.rotation.set(-0.24, 0, 0);
-    rig.leftHip.rotation.set(-0.74, 0, 0.28);
-    rig.rightHip.rotation.set(-0.74, 0, -0.28);
-    rig.leftKnee.rotation.set(1.15, 0, 0);
-    rig.rightKnee.rotation.set(1.15, 0, 0);
-    rig.leftShoulder.rotation.set(-1.02, 0.24, 0.24);
-    rig.rightShoulder.rotation.set(-1.02, -0.24, -0.24);
-    rig.leftElbow.rotation.set(-0.48, 0, 0);
-    rig.rightElbow.rotation.set(-0.48, 0, 0);
-    return;
-  }
-
-  rig.contactShadow.visible = true;
+  const isDriving = mode === 'drive_car' || mode === 'drive_moto';
+  rig.contactShadow.visible = !isDriving;
 
   if (rig.activeClip !== mode) {
     const prev = rig.actions[rig.activeClip];
     const next = rig.actions[mode];
-    next.reset().play();
-    prev.crossFadeTo(next, 0.18, false);
+    const isFastCombat =
+      mode === 'punch_right' || mode === 'punch_left' || mode === 'kick' || mode === 'hit_react';
+    next.reset().setEffectiveTimeScale(1).play();
+    prev.crossFadeTo(next, isFastCombat ? 0.1 : 0.25, true);
     rig.activeClip = mode;
   }
 
   rig.actions[mode].timeScale =
     mode === 'walk' || mode === 'run' ? Math.max(0.55, speedRatio) : 1.0;
+
+  // Lip-sync jaw animation weight when NPC speaks!
+  const targetTalkW = isSpeaking ? 1.0 : 0.0;
+  const curTalkW = rig.talkAction.getEffectiveWeight();
+  rig.talkAction.setEffectiveWeight(THREE.MathUtils.damp(curTalkW, targetTalkW, 10, dt));
+
   rig.mixer.update(dt);
 
-  // Smooth additive head tracking toward camera direction (natural human neck limits)
-  rig.headYawSmooth = THREE.MathUtils.damp(
-    rig.headYawSmooth,
-    THREE.MathUtils.clamp(headYawTarget, -0.58, 0.58),
-    7.5,
-    dt
-  );
-  rig.headPitchSmooth = THREE.MathUtils.damp(
-    rig.headPitchSmooth,
-    THREE.MathUtils.clamp(headPitchTarget, -0.22, 0.22),
-    7.5,
-    dt
-  );
-  rig.head.rotation.y += rig.headYawSmooth;
-  rig.head.rotation.x += rig.headPitchSmooth;
+  // Articulated 5-finger hand pose curl (open -> reach -> grip -> tight fist!)
+  const targetCurl =
+    mode === 'punch_right' || mode === 'punch_left' || mode === 'kick'
+      ? 1.48 // tight closed fist!
+      : mode === 'drive_car' || mode === 'drive_moto'
+      ? 1.12 // firm wheel/handlebar grip!
+      : mode === 'enter_vehicle' || mode === 'exit_vehicle'
+      ? 0.55 // reaching/opening car door!
+      : 0.22; // relaxed natural hand!
+  rig.handCurlSmooth = THREE.MathUtils.damp(rig.handCurlSmooth, targetCurl, 14, dt);
+  for (let i = 0; i < 4; i++) {
+    rig.leftFingers[i].rotation.x = rig.handCurlSmooth;
+    rig.rightFingers[i].rotation.x = rig.handCurlSmooth;
+  }
+  rig.leftThumb.rotation.x = rig.handCurlSmooth * 0.55;
+  rig.rightThumb.rotation.x = rig.handCurlSmooth * 0.55;
 
-  // Dynamic foot-sole grounding clamp so the planted shoe NEVER sinks below y = 0!
-  if (mode !== 'jump') {
+  // Smooth additive head look-at tracking
+  if (!isDriving && mode !== 'hit_react') {
+    rig.headYawSmooth = THREE.MathUtils.damp(
+      rig.headYawSmooth,
+      THREE.MathUtils.clamp(headYawTarget, -0.58, 0.58),
+      7.5,
+      dt
+    );
+    rig.headPitchSmooth = THREE.MathUtils.damp(
+      rig.headPitchSmooth,
+      THREE.MathUtils.clamp(headPitchTarget, -0.22, 0.22),
+      7.5,
+      dt
+    );
+    rig.head.rotation.y += rig.headYawSmooth;
+    rig.head.rotation.x += rig.headPitchSmooth;
+  }
+
+  // Dynamic foot-sole grounding clamp so planted shoe NEVER sinks below ground!
+  if (!isDriving && mode !== 'jump') {
     rig.root.updateMatrixWorld(true);
     rig.leftSoleMarker.getWorldPosition(_soleL);
     rig.rightSoleMarker.getWorldPosition(_soleR);

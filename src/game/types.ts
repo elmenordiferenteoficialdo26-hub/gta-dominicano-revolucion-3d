@@ -89,7 +89,7 @@ export interface CelebrityNpcSpec {
   jacketColor?: string;
   pantsColor: string;
   shoeColor: string;
-  hairStyle: 'fade' | 'braids' | 'curls' | 'cap';
+  hairStyle: 'fade' | 'braids' | 'curls' | 'afro' | 'cap';
   hairColor: string;
   hasCap: boolean;
   capColor?: string;
@@ -138,7 +138,7 @@ export interface AmbientNpcState {
   shirtColor: string;
   pantsColor: string;
   shoeColor: string;
-  hairStyle: 'fade' | 'braids' | 'curls' | 'cap';
+  hairStyle: 'fade' | 'braids' | 'curls' | 'afro' | 'cap';
   hairColor: string;
   hasCap: boolean;
   capColor?: string;
@@ -146,6 +146,12 @@ export interface AmbientNpcState {
   hasChain: boolean;
   isDancing?: boolean;
   alertedTimer: number;
+  hp: number;
+  knockbackVx: number;
+  knockbackVz: number;
+  hitTimer: number;
+  staggerDir: number;
+  downedTimer: number;
 }
 
 export interface BuildingCollider {

@@ -82,7 +82,7 @@ export function GameHUD({ hud, controllerRef, radioWheelOpen, onRadioWheelClose 
               <ChevronRight className="w-5 h-5" />
             </button>
             <span className="text-xs text-white/75 tracking-wide hidden sm:inline">
-              WASD Conducir · F Subir · Q Calibrar · Mantén R Radio
+              WASD · Shift Correr · Clic / V Pelear · F Subir · Q Calibrar · R Radio
             </span>
           </div>
         </div>
