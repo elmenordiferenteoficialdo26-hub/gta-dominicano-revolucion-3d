@@ -1,0 +1,6 @@
+{
+  "name": "GTA DOMINICANO: LA REVOLUCIÓN",
+  "description": "Videojuego 3D de mundo abierto estilo GTA ambientado en República Dominicana con Bajos de Haina, Santo Domingo, Santiago, Punta Cana y Samaná.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
