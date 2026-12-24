@@ -16,6 +16,8 @@ export interface HumanAppearance {
   hasChain?: boolean;
   chainColor?: string;
   isCargo?: boolean;
+  isOversize?: boolean;
+  hasWatch?: boolean;
   prop?: 'mic' | 'guitar' | 'none';
 }
 
@@ -615,14 +617,15 @@ export function createHumanRig(app: HumanAppearance, textures?: HumanTextures): 
   model.updateMatrixWorld(true);
 
   // 1. CONTINUOUS ORGANIC SKINNED TORSO (Pelvis -> Waist -> Chest -> Shoulders -> Neck base!)
+  const os = app.isOversize ? 1.11 : 1.0;
   const torsoGeo = createSkinnedTube([
-    { x: 0, y: 0.85, z: 0, rx: 0.145, rz: 0.105, b0: 0, b1: 0, w0: 1, w1: 0 },
-    { x: 0, y: 0.94, z: 0, rx: 0.168, rz: 0.118, b0: 0, b1: 1, w0: 0.85, w1: 0.15 },
-    { x: 0, y: 1.04, z: 0, rx: 0.155, rz: 0.108, b0: 0, b1: 1, w0: 0.35, w1: 0.65 },
-    { x: 0, y: 1.14, z: 0, rx: 0.165, rz: 0.112, b0: 1, b1: 2, w0: 0.65, w1: 0.35 },
-    { x: 0, y: 1.26, z: 0, rx: 0.188, rz: 0.128, b0: 1, b1: 2, w0: 0.25, w1: 0.75 },
-    { x: 0, y: 1.38, z: 0, rx: 0.214, rz: 0.132, b0: 2, b1: 2, w0: 1, w1: 0 },
-    { x: 0, y: 1.48, z: 0, rx: 0.175, rz: 0.108, b0: 2, b1: 3, w0: 0.8, w1: 0.2 },
+    { x: 0, y: 0.85, z: 0, rx: 0.145 * os, rz: 0.105 * os, b0: 0, b1: 0, w0: 1, w1: 0 },
+    { x: 0, y: 0.94, z: 0, rx: 0.168 * os, rz: 0.118 * os, b0: 0, b1: 1, w0: 0.85, w1: 0.15 },
+    { x: 0, y: 1.04, z: 0, rx: 0.155 * os, rz: 0.108 * os, b0: 0, b1: 1, w0: 0.35, w1: 0.65 },
+    { x: 0, y: 1.14, z: 0, rx: 0.165 * os, rz: 0.112 * os, b0: 1, b1: 2, w0: 0.65, w1: 0.35 },
+    { x: 0, y: 1.26, z: 0, rx: 0.188 * os, rz: 0.128 * os, b0: 1, b1: 2, w0: 0.25, w1: 0.75 },
+    { x: 0, y: 1.38, z: 0, rx: 0.214 * os, rz: 0.132 * os, b0: 2, b1: 2, w0: 1, w1: 0 },
+    { x: 0, y: 1.48, z: 0, rx: 0.175 * os, rz: 0.108 * os, b0: 2, b1: 3, w0: 0.8, w1: 0.2 },
     { x: 0, y: 1.52, z: 0, rx: 0.068, rz: 0.064, b0: 3, b1: 2, w0: 0.7, w1: 0.3 },
   ], 20);
   const torsoMesh = new THREE.SkinnedMesh(regGeo(torsoGeo), app.jacketColor ? jacketMat : shirtMat);
@@ -664,11 +667,13 @@ export function createHumanRig(app: HumanAppearance, textures?: HumanTextures): 
   makeArmMesh(true);
   makeArmMesh(false);
 
-  // Short-sleeve cap when no jacket
+  // Short-sleeve cap when no jacket (wider drop-shoulder sleeve for oversize urban tees!)
   if (!app.jacketColor) {
+    const slR = app.isOversize ? 0.082 : 0.068;
+    const slL = app.isOversize ? 0.21 : 0.15;
     [leftUpperArm, rightUpperArm].forEach((b) => {
-      const sleeve = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.068, 0.059, 0.15, 14)), shirtMat);
-      sleeve.position.set(0, -0.045, 0);
+      const sleeve = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(slR, slR * 0.88, slL, 14)), shirtMat);
+      sleeve.position.set(0, app.isOversize ? -0.07 : -0.045, 0);
       b.add(sleeve);
     });
   }
@@ -719,24 +724,44 @@ export function createHumanRig(app: HumanAppearance, textures?: HumanTextures): 
   buckle.position.set(0, 0.075, 0.125);
   hips.add(buckle);
 
-  // Cuban Gold Chain on chest
+  // Iced Silver / Gold Cuban Chain + Round Medallion + Luxury Wristwatch (metalness: 0.9, roughness: 0.15)
   if (app.hasChain) {
-    const goldMat = makeMat({ color: app.chainColor || '#fbbf24', roughness: 0.16, metalness: 0.95 }, true);
-    const linkGeo = regGeo(new THREE.TorusGeometry(0.086, 0.011, 8, 20));
-    const c1 = new THREE.Mesh(linkGeo, goldMat);
-    c1.position.set(0, 0.18, 0.042);
+    const chainCol = app.chainColor || '#e2e8f0';
+    const chainMat = makeMat({ color: chainCol, roughness: 0.15, metalness: 0.9, clearcoat: 0.85 }, true);
+    const linkGeo = regGeo(new THREE.TorusGeometry(0.092, 0.013, 10, 22));
+    const c1 = new THREE.Mesh(linkGeo, chainMat);
+    c1.position.set(0, 0.185, app.isOversize ? 0.054 : 0.042);
     c1.rotation.x = Math.PI * 0.4;
-    const c2 = new THREE.Mesh(linkGeo, goldMat);
-    c2.scale.set(1.22, 1.28, 1.15);
-    c2.position.set(0, 0.13, 0.068);
-    c2.rotation.x = Math.PI * 0.36;
-    const pendant = new THREE.Mesh(
-      regGeo(new THREE.OctahedronGeometry(0.032, 0)),
-      makeMat({ color: '#fef08a', roughness: 0.08, metalness: 0.98, emissive: '#ca8a04', emissiveIntensity: 0.2 })
+    const c2 = new THREE.Mesh(linkGeo, chainMat);
+    c2.scale.set(1.24, 1.32, 1.18);
+    c2.position.set(0, 0.125, app.isOversize ? 0.082 : 0.068);
+    c2.rotation.x = Math.PI * 0.35;
+    const medallion = new THREE.Mesh(
+      regGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.012, 18)),
+      makeMat({ color: '#f8fafc', roughness: 0.12, metalness: 0.94, clearcoat: 1.0 })
     );
-    pendant.scale.set(1, 1.2, 0.45);
-    pendant.position.set(0, 0.05, 0.145);
-    chest.add(c1, c2, pendant);
+    medallion.rotation.x = Math.PI / 2;
+    medallion.position.set(0, 0.042, app.isOversize ? 0.168 : 0.15);
+    const bezel = new THREE.Mesh(
+      regGeo(new THREE.TorusGeometry(0.034, 0.0055, 8, 18)),
+      chainMat
+    );
+    bezel.position.set(0, 0.042, app.isOversize ? 0.169 : 0.151);
+    chest.add(c1, c2, medallion, bezel);
+  }
+
+  // Metallic wristwatch on left wrist
+  if (app.hasWatch || app.hasChain) {
+    const watchMat = makeMat({ color: app.chainColor || '#e2e8f0', roughness: 0.15, metalness: 0.9 }, true);
+    const watchBand = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.042, 0.042, 0.024, 14)), watchMat);
+    watchBand.position.set(0, -0.215, 0);
+    const watchDial = new THREE.Mesh(
+      regGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.012, 14)),
+      makeMat({ color: '#0f172a', roughness: 0.1, metalness: 0.5, clearcoat: 1.0 })
+    );
+    watchDial.rotation.z = Math.PI / 2;
+    watchDial.position.set(0.04, -0.215, 0);
+    leftForearm.add(watchBand, watchDial);
   }
 
   // Neck cylinder
@@ -785,7 +810,7 @@ export function createHumanRig(app: HumanAppearance, textures?: HumanTextures): 
   lowerLip.position.set(0, -0.02, 0.056);
   jaw.add(lowerLip);
 
-  // Ears
+  // Ears (+ diamond stud earrings matching the cover protagonist!)
   const earGeo = regGeo(new THREE.SphereGeometry(0.026, 10, 8));
   earGeo.scale(0.42, 1.08, 0.72);
   const earL = new THREE.Mesh(earGeo, skinMat);
@@ -793,6 +818,15 @@ export function createHumanRig(app: HumanAppearance, textures?: HumanTextures): 
   const earR = new THREE.Mesh(earGeo, skinMat);
   earR.position.set(-0.102, 0.002, -0.004);
   head.add(earL, earR);
+  if (app.hasChain) {
+    const studMat = makeMat({ color: '#ffffff', roughness: 0.05, metalness: 0.95, emissive: '#e0f2fe', emissiveIntensity: 0.28 });
+    const studGeo = regGeo(new THREE.OctahedronGeometry(0.007, 0));
+    const sL = new THREE.Mesh(studGeo, studMat);
+    sL.position.set(0.108, -0.015, 0.004);
+    const sR = new THREE.Mesh(studGeo, studMat);
+    sR.position.set(-0.108, -0.015, 0.004);
+    head.add(sL, sR);
+  }
 
   // Realistic 3D Eyes (glossy sclera + detailed iris + eyelids + brows!)
   const irisGeo = regGeo(new THREE.CircleGeometry(0.0165, 16));
@@ -844,12 +878,24 @@ export function createHumanRig(app: HumanAppearance, textures?: HumanTextures): 
     top.position.set(0, 0.118, 0.004);
     head.add(top);
   } else if (app.hairStyle === 'braids') {
+    // Back cornrow braids
     for (let i = -3; i <= 3; i++) {
-      const braid = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.011, 0.009, 0.18, 6)), hairMat);
-      braid.position.set(i * 0.026, -0.014, -0.098 + Math.abs(i) * 0.012);
-      braid.rotation.x = 0.28;
+      const braid = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.011, 0.009, 0.22, 6)), hairMat);
+      braid.position.set(i * 0.026, -0.024, -0.098 + Math.abs(i) * 0.012);
+      braid.rotation.x = 0.24;
       head.add(braid);
     }
+    // Signature face-framing hanging front braids matching the cover protagonist!
+    [-1, 1].forEach((side) => {
+      const b1 = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.008, 0.006, 0.24, 6)), hairMat);
+      b1.position.set(side * 0.098, -0.048, 0.042);
+      b1.rotation.z = side * 0.08;
+      b1.rotation.x = 0.08;
+      const b2 = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.0075, 0.0055, 0.21, 6)), hairMat);
+      b2.position.set(side * 0.108, -0.042, 0.008);
+      b2.rotation.z = side * 0.11;
+      head.add(b1, b2);
+    });
   } else if (app.hairStyle === 'curls') {
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2;
@@ -873,20 +919,27 @@ export function createHumanRig(app: HumanAppearance, textures?: HumanTextures): 
   if (app.hasCap) {
     const capMat = makeMat({ color: app.capColor || '#0f172a', roughness: 0.72, metalness: 0.05 });
     const crown = new THREE.Mesh(
-      regGeo(new THREE.SphereGeometry(0.112, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5)),
+      regGeo(new THREE.SphereGeometry(0.113, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5)),
       capMat
     );
-    crown.scale.set(0.98, 1.04, 1.1);
-    crown.position.set(0, 0.04, -0.005);
+    crown.scale.set(0.99, 1.06, 1.12);
+    crown.position.set(0, 0.042, -0.005);
     crown.castShadow = true;
+    // Crisp flat-brim streetwear visor + embroidered white front emblem!
     const visor = new THREE.Mesh(
-      regGeo(new THREE.CylinderGeometry(0.115, 0.118, 0.013, 18, 1, false, -Math.PI * 0.38, Math.PI * 0.76)),
+      regGeo(new THREE.CylinderGeometry(0.118, 0.118, 0.012, 20, 1, false, -Math.PI * 0.4, Math.PI * 0.8)),
       capMat
     );
-    visor.position.set(0, 0.056, 0.068);
-    visor.rotation.x = 0.08;
+    visor.position.set(0, 0.058, 0.072);
+    visor.rotation.x = 0.03;
     visor.castShadow = true;
-    head.add(crown, visor);
+    const emblem = new THREE.Mesh(
+      regGeo(new THREE.BoxGeometry(0.042, 0.038, 0.008)),
+      makeMat({ color: '#f8fafc', roughness: 0.45, metalness: 0.08 })
+    );
+    emblem.position.set(0, 0.104, 0.112);
+    emblem.rotation.x = -0.34;
+    head.add(crown, visor, emblem);
   }
 
   // Articulated 5-finger hands!

@@ -6,13 +6,13 @@ import {
   Sun,
   Sunset,
   Moon,
-  ChevronRight,
   X,
 } from 'lucide-react';
 import { HudSnapshot, RadioStationId } from '../game/types';
 import { MISSIONS, REGION_INFO } from '../game/worldData';
 import { RADIO_STATIONS } from '../game/audio/soundEngine';
 import { Minimap } from './Minimap';
+import { IntroScreen } from './IntroScreen';
 import { GameControllerHandle } from './GameCanvas';
 
 interface GameHUDProps {
@@ -38,55 +38,16 @@ export function GameHUD({ hud, controllerRef, radioWheelOpen, onRadioWheelClose 
   const TimeIcon = hud.timeMode === 'day' ? Sun : hud.timeMode === 'sunset' ? Sunset : Moon;
   const timeLabel = hud.timeMode === 'day' ? 'Día' : hud.timeMode === 'sunset' ? 'Atardecer' : 'Noche';
 
-  // Fullscreen minimalist GTA VI entry title framing La Plaza de la Bandera live in 3D
+  // Official GTA V / VI cinematic cover collage loading / intro screen
   if (!hud.started) {
     return (
-      <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-8 md:p-12">
-        <div className="fixed inset-0 -z-10 bg-gradient-to-t from-[#060911]/82 via-transparent to-[#060911]/45" />
-
-        <div className="flex items-center justify-between">
-          <div className="text-xs tracking-[0.22em] uppercase text-white/80 font-medium drop-shadow">
-            República Dominicana
-          </div>
-          <button
-            onClick={() => controllerRef.current?.cycleTimeMode()}
-            className="pointer-events-auto flex items-center gap-2 text-xs text-white/85 hover:text-amber-300 transition-colors cursor-pointer"
-          >
-            <TimeIcon className="w-4 h-4 text-amber-400" />
-            <span>{timeLabel}</span>
-          </button>
-        </div>
-
-        <div className="max-w-2xl">
-          <div className="flex w-24 h-[3px] mb-4">
-            <div className="flex-1 bg-[#002d62]" />
-            <div className="flex-1 bg-white" />
-            <div className="flex-1 bg-[#ce1126]" />
-          </div>
-          <h1
-            className="font-display font-bold tracking-tight text-white leading-[0.92] drop-shadow-[0_6px_28px_rgba(0,0,0,0.8)]"
-            style={{ fontSize: 'clamp(3.2rem, 7.5vw, 5.8rem)', textWrap: 'balance' }}
-          >
-            GTA DOMINICANO
-            <span className="block text-amber-400 text-[0.58em] tracking-[0.06em] mt-1">
-              LA REVOLUCIÓN
-            </span>
-          </h1>
-
-          <div className="mt-7 flex items-center gap-6 pointer-events-auto">
-            <button
-              onClick={() => controllerRef.current?.startGame()}
-              className="flex items-center gap-2 px-8 py-3 bg-white hover:bg-amber-400 text-[#090d16] font-display text-xl font-bold tracking-wider transition-colors cursor-pointer"
-            >
-              JUGAR
-              <ChevronRight className="w-5 h-5" />
-            </button>
-            <span className="text-xs text-white/75 tracking-wide hidden sm:inline">
-              WASD · Shift Correr · Clic / V Pelear · F Subir · Q Calibrar · R Radio
-            </span>
-          </div>
-        </div>
-      </div>
+      <IntroScreen
+        timeMode={hud.timeMode}
+        onCycleTimeMode={() => controllerRef.current?.cycleTimeMode()}
+        onEnterGame={() => controllerRef.current?.startGame()}
+        onEnableMusic={() => controllerRef.current?.enableIntroMusic() ?? false}
+        onToggleMusic={() => controllerRef.current?.toggleIntroMusic() ?? false}
+      />
     );
   }
 

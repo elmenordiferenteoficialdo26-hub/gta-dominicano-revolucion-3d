@@ -11,7 +11,10 @@ export type RadioStationId = 'dembow' | 'bachata' | 'rap' | 'off';
 
 export type VehicleType =
   | 'cg150'
+  | 'enduro'
   | 'superbike'
+  | 'bmwm4'
+  | 'clasico'
   | 'civic'
   | 'ferrari'
   | 'bugatti'
@@ -144,6 +147,8 @@ export interface AmbientNpcState {
   capColor?: string;
   hasGlasses: boolean;
   hasChain: boolean;
+  chainColor?: string;
+  isOversize?: boolean;
   isDancing?: boolean;
   alertedTimer: number;
   hp: number;

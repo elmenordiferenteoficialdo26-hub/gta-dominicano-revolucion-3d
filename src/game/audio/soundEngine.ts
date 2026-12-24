@@ -140,6 +140,21 @@ export class DominicanSoundEngine {
     }
   }
 
+  isMusicActive(): boolean {
+    return this.unlocked && this.station !== 'off' && this.volume > 0.01;
+  }
+
+  toggleIntroMusic(): boolean {
+    this.unlock();
+    if (this.station === 'off') {
+      this.setStation('dembow');
+      if (this.volume < 0.2) this.setVolume(0.55);
+      return true;
+    }
+    this.setStation('off');
+    return false;
+  }
+
   update(
     dt: number,
     inVehicle: boolean,
@@ -204,13 +219,31 @@ export class DominicanSoundEngine {
           this.engineOsc.type = 'square';
           this.engineOsc.frequency.setTargetAtTime(baseFreq + absR * revRange, now, 0.055);
           this.engineSubOsc.frequency.setTargetAtTime((baseFreq + absR * revRange) * 0.5, now, 0.055);
-        } else if (vehicleType === 'cg150') {
-          baseFreq = 94;
-          revRange = 215;
-          cutoff = 780;
+        } else if (vehicleType === 'bmwm4') {
+          // Punchy twin-turbo inline-6 M4 rasp
+          baseFreq = 78;
+          revRange = 230;
+          cutoff = 1320;
+          subMult = 0.5;
           this.engineOsc.type = 'sawtooth';
-          this.engineOsc.frequency.setTargetAtTime(baseFreq + absR * revRange + (isWheelie ? 60 : 0), now, 0.05);
-          this.engineSubOsc.frequency.setTargetAtTime((baseFreq + absR * revRange) * 0.5, now, 0.05);
+          this.engineOsc.frequency.setTargetAtTime(baseFreq + absR * revRange, now, 0.045);
+          this.engineSubOsc.frequency.setTargetAtTime((baseFreq + absR * revRange) * subMult, now, 0.045);
+        } else if (vehicleType === 'clasico') {
+          // Deep throaty vintage 1964 American V8 rumble
+          baseFreq = 44;
+          revRange = 138;
+          cutoff = 460;
+          this.engineOsc.type = 'square';
+          this.engineOsc.frequency.setTargetAtTime(baseFreq + absR * revRange, now, 0.06);
+          this.engineSubOsc.frequency.setTargetAtTime((baseFreq + absR * revRange) * 0.5, now, 0.06);
+        } else if (vehicleType === 'cg150' || vehicleType === 'enduro') {
+          // Snappy single-cylinder dirtbike / CG-150
+          baseFreq = vehicleType === 'enduro' ? 102 : 94;
+          revRange = vehicleType === 'enduro' ? 245 : 215;
+          cutoff = vehicleType === 'enduro' ? 920 : 780;
+          this.engineOsc.type = 'sawtooth';
+          this.engineOsc.frequency.setTargetAtTime(baseFreq + absR * revRange + (isWheelie ? 64 : 0), now, 0.048);
+          this.engineSubOsc.frequency.setTargetAtTime((baseFreq + absR * revRange) * 0.5, now, 0.048);
         } else {
           baseFreq = vehicleType === 'sonata' ? 68 : 54;
           revRange = 125;
@@ -243,7 +276,7 @@ export class DominicanSoundEngine {
     // Horn
     if (this.hornGain && this.hornOsc1 && this.hornOsc2) {
       if (hornActive && inVehicle) {
-        const isMoto = vehicleType === 'cg150' || vehicleType === 'superbike';
+        const isMoto = vehicleType === 'cg150' || vehicleType === 'superbike' || vehicleType === 'enduro';
         this.hornOsc1.frequency.setValueAtTime(isMoto ? 520 : 380, now);
         this.hornOsc2.frequency.setValueAtTime(isMoto ? 660 : 478, now);
         this.hornGain.gain.setTargetAtTime(0.24, now, 0.02);

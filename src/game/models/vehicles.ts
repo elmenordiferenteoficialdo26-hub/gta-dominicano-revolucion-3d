@@ -21,6 +21,16 @@ export interface VehicleRig {
   dispose: () => void;
 }
 
+export interface HelicopterRig {
+  root: THREE.Group;
+  mainRotor: THREE.Group;
+  tailRotor: THREE.Group;
+  searchlight: THREE.SpotLight;
+  searchlightBeam: THREE.Mesh;
+  strobeRed: THREE.Mesh;
+  dispose: () => void;
+}
+
 // Sculpted low-profile alloy wheel with treaded rubber tire, ventilated disc brake & red caliper
 function makeSportWheel(
   radius: number,
@@ -152,8 +162,8 @@ export function createVehicleRig(
       roughness: 0.14,
       metalness: 0.86,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
-      envMapIntensity: 1.55,
+      clearcoatRoughness: 0.08,
+      envMapIntensity: 1.6,
     })
   );
   const darkTwoToneMat = reg(
@@ -238,25 +248,138 @@ export function createVehicleRig(
   let exhaustFlames: THREE.Group | undefined;
   let backfireGroup: THREE.Group | undefined;
 
-  if (type === 'cg150' || type === 'superbike') {
+  if (type === 'cg150' || type === 'superbike' || type === 'enduro') {
     const isSuper = type === 'superbike';
-    body.position.set(0, 0.35, -0.74);
+    const isEnduro = type === 'enduro';
+    body.position.set(0, isEnduro ? 0.39 : 0.35, -0.74);
     const zMid = 0.74;
 
-    const wheelF = makeSportWheel(0.34, isSuper ? 0.14 : 0.11, isSuper ? '#18181b' : '#e5e7eb', '#ef4444', 10, mats, true);
+    const wheelRadius = isEnduro ? 0.38 : 0.34;
+    const wheelF = makeSportWheel(
+      wheelRadius,
+      isSuper ? 0.14 : isEnduro ? 0.12 : 0.11,
+      isSuper || isEnduro ? '#18181b' : '#e5e7eb',
+      isEnduro ? '#ef4444' : '#ef4444',
+      isEnduro ? 12 : 10,
+      mats,
+      true
+    );
     const steerPivot = new THREE.Group();
-    steerPivot.position.set(0, 0, isSuper ? 1.54 : 1.48);
+    steerPivot.position.set(0, 0, isSuper ? 1.54 : isEnduro ? 1.56 : 1.48);
     steerPivot.add(wheelF);
     body.add(steerPivot);
     frontSteerPivots.push(steerPivot);
     wheels.push(wheelF);
 
-    const wheelR = makeSportWheel(0.34, isSuper ? 0.2 : 0.13, isSuper ? '#18181b' : '#e5e7eb', '#dc2626', 10, mats, true);
+    const wheelR = makeSportWheel(
+      wheelRadius,
+      isSuper ? 0.2 : isEnduro ? 0.15 : 0.13,
+      isSuper || isEnduro ? '#18181b' : '#e5e7eb',
+      '#dc2626',
+      isEnduro ? 12 : 10,
+      mats,
+      true
+    );
     wheelR.position.set(0, 0, 0);
     body.add(wheelR);
     wheels.push(wheelR);
 
-    if (isSuper) {
+    if (isEnduro) {
+      // White Enduro / Cross 250cc Dirtbike matching the cover top-right wheelie photo!
+      [-0.12, 0.12].forEach((sx) => {
+        const swing = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.085, 0.74), chromeMat);
+        swing.position.set(sx, 0.04, 0.34);
+        body.add(swing);
+      });
+
+      // Exposed high-ground-clearance motocross chassis & engine
+      const engCore = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.36, 12), chromeMat);
+      engCore.position.set(0, 0.3, zMid + 0.05);
+      engCore.rotation.x = 0.22;
+      body.add(engCore);
+
+      // White & red side racing shrouds + slim high fuel tank
+      const shroudGeo = makeAerodynamicBody(
+        [
+          [0.42, 0.62],
+          [0.64, 0.88],
+          [1.08, 0.94],
+          [1.36, 0.78],
+          [1.16, 0.56],
+          [0.48, 0.56],
+        ],
+        0.34,
+        0.045
+      );
+      const shroud = new THREE.Mesh(shroudGeo, paintMat);
+      shroud.castShadow = true;
+      body.add(shroud);
+
+      // Red/navy race graphic accent panels on both shrouds
+      [-0.175, 0.175].forEach((sx) => {
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.14, 0.44), redAccentMat);
+        stripe.position.set(sx, 0.74, 0.92);
+        stripe.rotation.x = -0.25;
+        body.add(stripe);
+      });
+
+      // Long narrow dirtbike seat sweeping up to tank
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.075, 0.76), interiorMat);
+      seat.position.set(0, 0.72, 0.44);
+      seat.rotation.x = -0.14;
+      body.add(seat);
+
+      // Signature elevated white front motocross fender!
+      const fFender = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.042, 0.68), paintMat);
+      fFender.position.set(0, 0.64, 1.54);
+      fFender.rotation.x = 0.14;
+      fFender.castShadow = true;
+      body.add(fFender);
+
+      // High kicked-up rear white fender + red tail lamp
+      const rFender = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.04, 0.58), paintMat);
+      rFender.position.set(0, 0.8, -0.06);
+      rFender.rotation.x = -0.28;
+      body.add(rFender);
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.045, 0.04), tailLedMat);
+      tl.position.set(0, 0.86, -0.32);
+      body.add(tl);
+      taillights.push(tl);
+
+      // Long-travel inverted front forks
+      [-0.12, 0.12].forEach((fx) => {
+        const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.024, 1.06, 12), chromeMat);
+        fork.position.set(fx, 0.48, 1.38);
+        fork.rotation.x = -0.36;
+        body.add(fork);
+      });
+
+      // High wide motocross handlebars + crossbar pad
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.82, 10), carbonMat);
+      bar.rotation.z = Math.PI / 2;
+      bar.position.set(0, 1.03, 1.18);
+      body.add(bar);
+      const barPad = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.24, 10), redAccentMat);
+      barPad.rotation.z = Math.PI / 2;
+      barPad.position.set(0, 1.05, 1.18);
+      body.add(barPad);
+
+      // Compact white front mask & LED trail headlight
+      const mask = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.12), paintMat);
+      mask.position.set(0, 0.86, 1.34);
+      mask.rotation.x = -0.25;
+      body.add(mask);
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.05), drlMat);
+      hl.position.set(0, 0.82, 1.41);
+      body.add(hl);
+      headlights.push(hl);
+
+      // High-mounted right-side dirtbike exhaust silencer
+      const exh = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.048, 0.48, 12), chromeMat);
+      exh.rotation.x = Math.PI / 2 - 0.22;
+      exh.position.set(0.18, 0.56, -0.02);
+      body.add(exh);
+    } else if (isSuper) {
       // Aerodynamic Superbike Deportiva 1000cc full-fairing chassis!
       [-0.13, 0.13].forEach((sx) => {
         const swing = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.11, 0.72), carbonMat);
@@ -466,16 +589,18 @@ export function createVehicleRig(
     const isSUV = type === 'jeepeta' || type === 'patrulla' || isG63;
     const isFerrari = type === 'ferrari';
     const isBugatti = type === 'bugatti';
+    const isBmw = type === 'bmwm4';
+    const isClasico = type === 'clasico';
     const isCivic = type === 'civic';
     const isSonata = type === 'sonata';
     const isConcho = type === 'concho';
     const isExotic = isFerrari || isBugatti;
 
-    const wLen = isSUV ? 5.0 : isExotic ? 4.68 : isCivic ? 4.65 : isSonata ? 4.82 : 4.4;
-    const wWid = isBugatti ? 2.16 : isFerrari ? 2.08 : isSUV ? 2.12 : isCivic ? 1.98 : isSonata ? 1.96 : 1.86;
-    const wheelR = isSUV ? 0.46 : isExotic ? 0.37 : 0.36;
-    const rimCol = isG63 || isBugatti ? '#f1f5f9' : isFerrari ? '#eab308' : isCivic ? '#18181b' : type === 'jeepeta' ? '#d4af37' : '#cbd5e1';
-    const caliperCol = isFerrari || isCivic || isG63 ? '#ef4444' : isBugatti ? '#38bdf8' : isSonata ? '#06b6d4' : '#f59e0b';
+    const wLen = isClasico ? 5.18 : isSUV ? 5.0 : isBmw ? 4.78 : isExotic ? 4.68 : isCivic ? 4.65 : isSonata ? 4.82 : 4.4;
+    const wWid = isBugatti ? 2.16 : isFerrari ? 2.08 : isSUV ? 2.12 : isClasico ? 2.04 : isBmw ? 2.02 : isCivic ? 1.98 : isSonata ? 1.96 : 1.86;
+    const wheelR = isSUV ? 0.46 : isExotic || isBmw ? 0.37 : 0.36;
+    const rimCol = isClasico || isG63 || isBugatti ? '#f1f5f9' : isFerrari ? '#eab308' : isBmw || isCivic ? '#14171d' : type === 'jeepeta' ? '#d4af37' : '#cbd5e1';
+    const caliperCol = isFerrari || isCivic || isG63 || isBmw ? '#ef4444' : isBugatti ? '#38bdf8' : isSonata ? '#06b6d4' : '#f59e0b';
 
     const zF = wLen * 0.32;
     const zR = -wLen * 0.31;
@@ -791,6 +916,78 @@ export function createVehicleRig(
         sig.position.set(ax, 1.38, wLen * 0.41);
         body.add(sig);
       });
+    } else if (isBmw) {
+      // White BMW M4 Sport Sedan matching the cover middle-right photo!
+      // Signature twin black kidney grilles
+      [-0.24, 0.24].forEach((kx) => {
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.34, 0.12), carbonMat);
+        frame.position.set(kx, 0.56, wLen * 0.49);
+        body.add(frame);
+        const outer = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.38, 0.06), darkTwoToneMat);
+        outer.position.set(kx, 0.56, wLen * 0.48);
+        body.add(outer);
+      });
+      // Aggressive lower M-sport splitter intakes
+      const splitter = new THREE.Mesh(new THREE.BoxGeometry(wWid * 0.96, 0.07, 0.34), carbonMat);
+      splitter.position.set(0, 0.27, wLen * 0.48);
+      body.add(splitter);
+      // Glowing double LED ANGEL-EYES headlights!
+      [-wWid * 0.34, wWid * 0.34].forEach((lx) => {
+        const housing = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.13, 0.14), carbonMat);
+        housing.position.set(lx, 0.68, wLen * 0.47);
+        housing.rotation.y = lx > 0 ? 0.22 : -0.22;
+        body.add(housing);
+        [-0.11, 0.11].forEach((ox) => {
+          const halo = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.014, 8, 18), drlMat);
+          halo.position.set(lx + ox, 0.68, wLen * 0.492);
+          halo.rotation.y = lx > 0 ? 0.22 : -0.22;
+          body.add(halo);
+          headlights.push(halo);
+        });
+      });
+      // Subtle gloss-black side skirts & ducktail trunk lip
+      [-wWid * 0.505, wWid * 0.505].forEach((sx) => {
+        const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 2.5), carbonMat);
+        skirt.position.set(sx, 0.28, 0);
+        body.add(skirt);
+      });
+      const ducktail = new THREE.Mesh(new THREE.BoxGeometry(wWid * 0.84, 0.07, 0.2), carbonMat);
+      ducktail.position.set(0, 0.99, -wLen * 0.46);
+      ducktail.rotation.x = -0.35;
+      body.add(ducktail);
+    } else if (isClasico) {
+      // Glossy Red 1964 American Classic Muscle/Impala matching cover bottom-right photo!
+      // Wide heavy gleaming CHROME front & rear bumpers
+      const fBumper = new THREE.Mesh(new THREE.BoxGeometry(wWid * 1.04, 0.22, 0.24), chromeMat);
+      fBumper.position.set(0, 0.42, wLen * 0.495);
+      fBumper.castShadow = true;
+      const rBumper = new THREE.Mesh(new THREE.BoxGeometry(wWid * 1.04, 0.22, 0.24), chromeMat);
+      rBumper.position.set(0, 0.42, -wLen * 0.495);
+      rBumper.castShadow = true;
+      body.add(fBumper, rBumper);
+
+      // Horizontal chrome egg-crate grille
+      const cGrille = new THREE.Mesh(new THREE.BoxGeometry(wWid * 0.88, 0.22, 0.08), chromeMat);
+      cGrille.position.set(0, 0.62, wLen * 0.478);
+      body.add(cGrille);
+
+      // Twin classic round chrome-ring headlights on each side
+      [-0.78, -0.56, 0.56, 0.78].forEach((hx) => {
+        const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.018, 8, 18), chromeMat);
+        bezel.position.set(hx, 0.64, wLen * 0.486);
+        const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.04, 16), drlMat);
+        lamp.rotation.x = Math.PI / 2;
+        lamp.position.set(hx, 0.64, wLen * 0.482);
+        body.add(bezel, lamp);
+        headlights.push(lamp);
+      });
+
+      // Chrome side spear molding & classic white/chrome license plate trim
+      [-wWid * 0.506, wWid * 0.506].forEach((sx) => {
+        const spear = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.045, wLen * 0.88), chromeMat);
+        spear.position.set(sx, 0.68, 0);
+        body.add(spear);
+      });
     } else {
       // Standard grille + LEDs (Civic Type-R, Sonata, Concho, Jeepeta, Patrulla)
       const grille = new THREE.Mesh(
@@ -844,6 +1041,14 @@ export function createVehicleRig(
         post.position.set(px, 1.12, -wLen * 0.44);
         body.add(post);
       });
+    } else if (isBmw) {
+      // Quad M4 sport exhaust tips
+      [-0.62, -0.46, 0.46, 0.62].forEach((ex) => {
+        const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.24, 12), chromeMat);
+        tip.rotation.x = Math.PI / 2;
+        tip.position.set(ex, 0.34, -wLen * 0.51);
+        body.add(tip);
+      });
     } else {
       [-0.56, 0.56].forEach((ex) => {
         const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.062, 0.24, 14), chromeMat);
@@ -881,8 +1086,8 @@ export function createVehicleRig(
     });
     body.add(backfireGroup);
 
-    // Underglow Neon for Civic Type-R, Sonata, Ferrari, Bugatti
-    if (isCivic || isSonata || isExotic) {
+    // Underglow Neon for BMW M4, Civic Type-R, Sonata, Ferrari, Bugatti
+    if (isBmw || isCivic || isSonata || isExotic) {
       const neonMat = reg(
         new THREE.MeshBasicMaterial({
           color: neonColor,
@@ -999,3 +1204,172 @@ export function createVehicleRig(
     },
   };
 }
+
+// Sleek Black-and-White Dominican City / Patrol Helicopter matching the cover collage!
+export function createHelicopterRig(): HelicopterRig {
+  const mats: THREE.Material[] = [];
+  const geos: THREE.BufferGeometry[] = [];
+  const regMat = <T extends THREE.Material>(m: T): T => {
+    mats.push(m);
+    return m;
+  };
+  const regGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    geos.push(g);
+    return g;
+  };
+
+  const root = new THREE.Group();
+  const whitePaint = regMat(
+    new THREE.MeshPhysicalMaterial({
+      color: '#f8fafc',
+      roughness: 0.16,
+      metalness: 0.52,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
+    })
+  );
+  const blackMat = regMat(
+    new THREE.MeshPhysicalMaterial({
+      color: '#0d111a',
+      roughness: 0.22,
+      metalness: 0.65,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.1,
+    })
+  );
+  const glassMat = regMat(
+    new THREE.MeshPhysicalMaterial({
+      color: '#071320',
+      roughness: 0.06,
+      metalness: 0.25,
+      clearcoat: 1.0,
+      transparent: true,
+      opacity: 0.72,
+    })
+  );
+  const metalMat = regMat(new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.28, metalness: 0.9 }));
+
+  // Fuselage body
+  const hullGeo = regGeo(new THREE.SphereGeometry(1.45, 22, 16));
+  hullGeo.scale(0.95, 0.88, 2.05);
+  const hull = new THREE.Mesh(hullGeo, whitePaint);
+  hull.castShadow = true;
+  root.add(hull);
+
+  // Black lower tactical stripe matching the cover helicopter
+  const stripeGeo = regGeo(new THREE.SphereGeometry(1.46, 20, 12, 0, Math.PI * 2, Math.PI * 0.54, Math.PI * 0.35));
+  stripeGeo.scale(0.96, 0.88, 2.04);
+  root.add(new THREE.Mesh(stripeGeo, blackMat));
+
+  // Front tinted bubble canopy
+  const canopyGeo = regGeo(new THREE.SphereGeometry(1.38, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52));
+  canopyGeo.scale(0.86, 0.8, 1.32);
+  const canopy = new THREE.Mesh(canopyGeo, glassMat);
+  canopy.position.set(0, 0.16, 1.48);
+  canopy.rotation.x = Math.PI * 0.34;
+  root.add(canopy);
+
+  // Tail boom sweeping aft
+  const boom = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.18, 0.54, 6.2, 14)), whitePaint);
+  boom.rotation.x = Math.PI / 2;
+  boom.position.set(0, 0.34, -4.7);
+  boom.castShadow = true;
+  root.add(boom);
+
+  // Black vertical & horizontal tail stabilizers
+  const fin = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.14, 1.75, 0.92)), blackMat);
+  fin.position.set(0, 0.72, -7.45);
+  fin.rotation.x = -0.28;
+  root.add(fin);
+  const hStab = new THREE.Mesh(regGeo(new THREE.BoxGeometry(2.3, 0.12, 0.48)), blackMat);
+  hStab.position.set(0, 0.36, -6.65);
+  root.add(hStab);
+
+  // Landing skids + struts
+  [-1.12, 1.12].forEach((sx) => {
+    const skid = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.08, 0.08, 4.2, 10)), metalMat);
+    skid.rotation.x = Math.PI / 2;
+    skid.position.set(sx, -1.62, 0.35);
+    root.add(skid);
+    [-0.9, 1.0].forEach((sz) => {
+      const strut = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.055, 0.055, 1.1, 8)), metalMat);
+      strut.position.set(sx * 0.78, -1.16, sz);
+      strut.rotation.z = sx > 0 ? 0.35 : -0.35;
+      root.add(strut);
+    });
+  });
+
+  // Main rotor mast + spinning 4-blade assembly
+  const mast = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.16, 0.22, 0.78, 12)), metalMat);
+  mast.position.set(0, 1.48, 0.2);
+  root.add(mast);
+
+  const mainRotor = new THREE.Group();
+  mainRotor.position.set(0, 1.88, 0.2);
+  const bladeGeo = regGeo(new THREE.BoxGeometry(0.28, 0.035, 10.6));
+  const b1 = new THREE.Mesh(bladeGeo, blackMat);
+  const b2 = new THREE.Mesh(bladeGeo, blackMat);
+  b2.rotation.y = Math.PI / 2;
+  const hub = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.18, 12)), metalMat);
+  mainRotor.add(hub, b1, b2);
+  root.add(mainRotor);
+
+  // Spinning tail rotor
+  const tailRotor = new THREE.Group();
+  tailRotor.position.set(0.24, 0.92, -7.52);
+  const tbGeo = regGeo(new THREE.BoxGeometry(0.04, 1.85, 0.16));
+  const tb1 = new THREE.Mesh(tbGeo, blackMat);
+  const tb2 = new THREE.Mesh(tbGeo, blackMat);
+  tb2.rotation.x = Math.PI / 2;
+  tailRotor.add(tb1, tb2);
+  root.add(tailRotor);
+
+  // Aviation strobe + downward searchlight cone
+  const strobeRed = new THREE.Mesh(
+    regGeo(new THREE.SphereGeometry(0.16, 10, 8)),
+    regMat(new THREE.MeshBasicMaterial({ color: '#ef4444', toneMapped: false }))
+  );
+  strobeRed.position.set(0, 1.62, -7.45);
+  root.add(strobeRed);
+
+  const slTarget = new THREE.Object3D();
+  slTarget.position.set(0, -32, 10);
+  root.add(slTarget);
+  const searchlight = new THREE.SpotLight('#fffbe6', 0, 95, Math.PI * 0.16, 0.65, 1.1);
+  searchlight.position.set(0, -1.25, 2.15);
+  searchlight.target = slTarget;
+  root.add(searchlight);
+
+  const beamGeo = regGeo(new THREE.ConeGeometry(8.5, 36, 20, 1, true));
+  beamGeo.translate(0, -18, 0);
+  const searchlightBeam = new THREE.Mesh(
+    beamGeo,
+    regMat(
+      new THREE.MeshBasicMaterial({
+        color: '#fef9c3',
+        transparent: true,
+        opacity: 0.11,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    )
+  );
+  searchlightBeam.position.set(0, -1.25, 2.15);
+  searchlightBeam.rotation.x = -0.26;
+  searchlightBeam.visible = false;
+  root.add(searchlightBeam);
+
+  return {
+    root,
+    mainRotor,
+    tailRotor,
+    searchlight,
+    searchlightBeam,
+    strobeRed,
+    dispose() {
+      geos.forEach((g) => g.dispose());
+      mats.forEach((m) => m.dispose());
+    },
+  };
+}
+

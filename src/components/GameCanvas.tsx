@@ -34,7 +34,7 @@ import {
 import { createProceduralTextures } from '../game/textures';
 import { buildDominicanWorld } from '../game/worldBuilder';
 import { createHumanRig, HumanRig, updateHumanAnimation } from '../game/models/humanRig';
-import { createVehicleRig, VehicleRig } from '../game/models/vehicles';
+import { createVehicleRig, createHelicopterRig, HelicopterRig, VehicleRig } from '../game/models/vehicles';
 import { DominicanSoundEngine } from '../game/audio/soundEngine';
 
 const SAVE_KEY = 'gta_dominicano_save_v1';
@@ -52,6 +52,8 @@ const isSoftwareGl = (() => {
 
 export interface GameControllerHandle {
   startGame: () => void;
+  enableIntroMusic: () => boolean;
+  toggleIntroMusic: () => boolean;
   acceptMission: (npc: CelebrityNpcSpec) => void;
   closeDialogue: () => void;
   cycleRadio: () => void;
@@ -235,10 +237,12 @@ function createAmbientNpcs(): AmbientNpcState[] {
     shoeColor: NPC_PALETTE.shoes[idx % NPC_PALETTE.shoes.length],
     hairStyle: (['fade', 'braids', 'curls', 'afro', 'cap'] as const)[idx % 5],
     hairColor: '#111111',
-    hasCap: idx % 3 === 0,
+    hasCap: idx % 2 === 0,
     capColor: NPC_PALETTE.caps[idx % NPC_PALETTE.caps.length],
     hasGlasses: idx % 4 === 1,
-    hasChain: idx % 2 === 0,
+    hasChain: idx % 2 === 0 || idx % 3 === 0,
+    chainColor: idx % 2 === 0 ? '#e5e7eb' : '#fbbf24',
+    isOversize: true,
     isDancing: dancing,
     alertedTimer: 0,
     hp: 100,
@@ -464,6 +468,7 @@ function DominicanWorldScene({
     celebrities: Map<string, HumanRig>;
     ambients: Map<string, HumanRig>;
     vehicles: Map<string, VehicleRig>;
+    helicopter: HelicopterRig;
   } | null>(null);
 
   const spawnImpactSparks = (x: number, y: number, z: number, nx: number, nz: number, count = 12) => {
@@ -500,20 +505,22 @@ function DominicanWorldScene({
     }
     sparksRef.current = sparkPool;
 
+    // Protagonist faithful to the official GTA Dominicano cover art:
+    // exposed cornrow braids, black oversize tee, iced silver Cuban chain + medallion, watch, diamond earrings, cargos!
     const playerRig = createHumanRig(
       {
-        skinColor: '#7a4b30',
-        shirtColor: '#f8fafc',
-        jacketColor: '#1e3a8a',
-        pantsColor: '#1f2937',
-        shoeColor: '#dc2626',
-        hairStyle: 'fade',
-        hairColor: '#111111',
-        hasCap: true,
-        capColor: '#dc2626',
-        hasGlasses: false, // keep realistic 3D eyes, iris & eyelids crisp and visible!
+        skinColor: '#946242',
+        shirtColor: '#0d0f14',
+        pantsColor: '#18181b',
+        shoeColor: '#f8fafc',
+        hairStyle: 'braids',
+        hairColor: '#0b0c0e',
+        hasCap: false,
+        hasGlasses: false, // keep glossy 3D eyes, iris & eyelids crisp and visible!
         hasChain: true,
-        chainColor: '#fbbf24',
+        chainColor: '#e5e7eb',
+        isOversize: true,
+        hasWatch: true,
         isCargo: true,
       },
       worldBundle.textures
@@ -571,6 +578,9 @@ function DominicanWorldScene({
           capColor: a.capColor,
           hasGlasses: a.hasGlasses,
           hasChain: a.hasChain,
+          chainColor: a.chainColor,
+          isOversize: a.isOversize,
+          hasWatch: a.hasChain,
         },
         worldBundle.textures
       );
@@ -588,11 +598,17 @@ function DominicanWorldScene({
       vehMap.set(v.id, rig);
     });
 
+    // Overhead Black-and-White Helicopter matching the cover collage!
+    const heliRig = createHelicopterRig();
+    heliRig.root.position.set(45, 34, 62);
+    actorGroup.add(heliRig.root);
+
     rigsRef.current = {
       player: playerRig,
       celebrities: celebMap,
       ambients: ambMap,
       vehicles: vehMap,
+      helicopter: heliRig,
     };
 
     scene.fog = new THREE.FogExp2('#c4936a', 0.0022);
@@ -605,6 +621,7 @@ function DominicanWorldScene({
       celebMap.forEach((r) => r.dispose());
       ambMap.forEach((r) => r.dispose());
       vehMap.forEach((r) => r.dispose());
+      heliRig.dispose();
       worldBundle.world.dispose();
       worldBundle.textures.dispose();
       soundRef.current?.dispose();
@@ -635,9 +652,18 @@ function DominicanWorldScene({
     controllerRef.current = {
       startGame() {
         soundRef.current?.unlock();
+        if (soundRef.current?.getStation() === 'off') soundRef.current.setStation('dembow');
         simRef.current.started = true;
         onStartedChange(true);
-        pushToast('Santo Domingo', 'Civic Type-R · Ferrari · Bugatti · G63 · Superbike', 'gold');
+        pushToast('Santo Domingo', 'BMW M4 · Clásico 64 · Enduro · CG-150 · Helicóptero', 'gold');
+      },
+      enableIntroMusic() {
+        soundRef.current?.unlock();
+        if (soundRef.current?.getStation() === 'off') soundRef.current.setStation('dembow');
+        return Boolean(soundRef.current?.isMusicActive());
+      },
+      toggleIntroMusic() {
+        return Boolean(soundRef.current?.toggleIntroMusic());
       },
       acceptMission(npc) {
         const spec = MISSIONS[npc.missionId];
@@ -807,7 +833,7 @@ function DominicanWorldScene({
             s.combatAction = null;
             s.combatTimer = 0;
             s.exitTimer = 0.45;
-            const isMoto = v.type === 'cg150' || v.type === 'superbike';
+            const isMoto = VEHICLE_SPECS[v.type].isMoto;
             const doorOff = isMoto ? 1.35 : 2.15;
             const ex = v.x + Math.cos(v.yaw) * doorOff;
             const ez = v.z - Math.sin(v.yaw) * doorOff;
@@ -1214,7 +1240,7 @@ function DominicanWorldScene({
           const steerIn = (inp.left ? 1 : 0) - (inp.right ? 1 : 0);
 
           // Trigger exhaust backfire pop on high-RPM throttle lift-off!
-          const isBackfireCar = v.type === 'civic' || v.type === 'ferrari' || v.type === 'bugatti' || v.type === 'superbike';
+          const isBackfireCar = v.type === 'civic' || v.type === 'bmwm4' || v.type === 'ferrari' || v.type === 'bugatti' || v.type === 'superbike';
           if (isBackfireCar && v.prevThrottle > 0 && throttle <= 0 && v.speed > spec.maxSpeed * 0.36) {
             v.backfireTimer = 0.22;
             soundRef.current?.playBackfirePop();
@@ -1344,7 +1370,7 @@ function DominicanWorldScene({
           : null;
 
         if (enteringVeh) {
-          const isMoto = enteringVeh.type === 'cg150' || enteringVeh.type === 'superbike';
+          const isMoto = VEHICLE_SPECS[enteringVeh.type].isMoto;
           const doorOff = isMoto ? 1.15 : 1.85;
           const doorX = enteringVeh.x + Math.cos(enteringVeh.yaw) * doorOff;
           const doorZ = enteringVeh.z - Math.sin(enteringVeh.yaw) * doorOff;
@@ -1738,13 +1764,46 @@ function DominicanWorldScene({
       }
     });
 
+    // Animate overhead Helicopter (patrols city sky or tracks player with searchlight when wanted >= 2!)
+    const heli = rigs.helicopter;
+    if (heli) {
+      heli.mainRotor.rotation.y += dt * 24;
+      heli.tailRotor.rotation.x += dt * 38;
+      const chasingHeli = s.started && s.wantedStars >= 2;
+      const orbitCenterX = chasingHeli ? s.playerX : 45;
+      const orbitCenterZ = chasingHeli ? s.playerZ : 70;
+      const orbitR = chasingHeli ? 34 : 62;
+      const orbitSpd = chasingHeli ? 0.58 : 0.24;
+      const ang = s.elapsed * orbitSpd;
+      const tx = orbitCenterX + Math.cos(ang) * orbitR;
+      const tz = orbitCenterZ + Math.sin(ang) * orbitR;
+      const ty = (chasingHeli ? 27 : 34) + Math.sin(s.elapsed * 0.9) * 2.2;
+      const hx = THREE.MathUtils.damp(heli.root.position.x, tx, 2.2, dt);
+      const hz = THREE.MathUtils.damp(heli.root.position.z, tz, 2.2, dt);
+      const hy = THREE.MathUtils.damp(heli.root.position.y, ty, 2.2, dt);
+      const vx = hx - heli.root.position.x;
+      const vz = hz - heli.root.position.z;
+      heli.root.position.set(hx, hy, hz);
+      if (Math.hypot(vx, vz) > 0.005) {
+        heli.root.rotation.y = Math.atan2(vx, vz);
+      }
+      heli.root.rotation.x = chasingHeli ? 0.14 : 0.08;
+      heli.root.rotation.z = chasingHeli ? 0.16 : 0.09;
+      const lightOn = chasingHeli || s.timeMode !== 'day';
+      heli.searchlight.intensity = lightOn ? (chasingHeli ? 95 : 55) : 0;
+      heli.searchlightBeam.visible = lightOn;
+      (heli.strobeRed.material as THREE.MeshBasicMaterial).color.set(
+        Math.floor(s.elapsed * 4) % 2 === 0 ? '#ef4444' : '#450a0a'
+      );
+    }
+
     if (activeVeh) {
-      const isMoto = activeVeh.type === 'cg150' || activeVeh.type === 'superbike';
+      const isMoto = VEHICLE_SPECS[activeVeh.type].isMoto;
       rigs.player.root.visible = isMoto;
       if (isMoto) {
         rigs.player.root.position.set(
           activeVeh.x - Math.sin(activeVeh.yaw) * 0.16,
-          activeVeh.y + 0.15,
+          activeVeh.y + (activeVeh.type === 'enduro' ? 0.34 : 0.15),
           activeVeh.z - Math.cos(activeVeh.yaw) * 0.16
         );
         rigs.player.root.rotation.set(activeVeh.wheelieAngle * 0.85, activeVeh.yaw, activeVeh.leanAngle * 0.9);
@@ -1774,7 +1833,7 @@ function DominicanWorldScene({
       camera.lookAt(45, 10, 72);
     } else {
       const activeCamYaw = s.camYaw;
-      const isMoto = activeVeh && (activeVeh.type === 'cg150' || activeVeh.type === 'superbike');
+      const isMoto = activeVeh && VEHICLE_SPECS[activeVeh.type].isMoto;
       const dist = activeVeh ? (isMoto ? 6.8 : 9.6) : 5.4;
       const height = activeVeh ? (isMoto ? 2.9 : 3.6) : 2.55;
 
@@ -1812,7 +1871,7 @@ function DominicanWorldScene({
       let prompt: HudSnapshot['interactPrompt'] = null;
       if (s.started && !s.dialogueNpc) {
         if (activeVeh) {
-          const isMoto = activeVeh.type === 'cg150' || activeVeh.type === 'superbike';
+          const isMoto = VEHICLE_SPECS[activeVeh.type].isMoto;
           prompt = {
             key: 'F',
             label: activeVeh.name,

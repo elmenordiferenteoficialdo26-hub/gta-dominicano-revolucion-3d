@@ -339,8 +339,23 @@ export const VEHICLE_SPECS: Record<VehicleType, VehicleSpec> = {
     width: 0.86,
     height: 1.25,
     isMoto: true,
-    defaultColor: '#dc2626',
+    defaultColor: '#2563eb',
     accentColor: '#facc15',
+  },
+  enduro: {
+    type: 'enduro',
+    name: 'Enduro / Cross 250cc (Blanca)',
+    shortName: 'Enduro 250cc',
+    maxSpeed: 43,
+    accel: 31,
+    brake: 34,
+    turnRate: 3.15,
+    length: 2.15,
+    width: 0.86,
+    height: 1.38,
+    isMoto: true,
+    defaultColor: '#f8fafc',
+    accentColor: '#dc2626',
   },
   superbike: {
     type: 'superbike',
@@ -356,6 +371,36 @@ export const VEHICLE_SPECS: Record<VehicleType, VehicleSpec> = {
     isMoto: true,
     defaultColor: '#16a34a',
     accentColor: '#22c55e',
+  },
+  bmwm4: {
+    type: 'bmwm4',
+    name: 'Sedán Deportivo M4 (Blanco)',
+    shortName: 'BMW M4',
+    maxSpeed: 58,
+    accel: 39,
+    brake: 40,
+    turnRate: 2.68,
+    length: 4.78,
+    width: 2.02,
+    height: 1.38,
+    isMoto: false,
+    defaultColor: '#f8fafc',
+    accentColor: '#38bdf8',
+  },
+  clasico: {
+    type: 'clasico',
+    name: 'Clásico Americano 64 (Rojo)',
+    shortName: 'Clásico 64',
+    maxSpeed: 46,
+    accel: 28,
+    brake: 28,
+    turnRate: 2.15,
+    length: 5.18,
+    width: 2.04,
+    height: 1.38,
+    isMoto: false,
+    defaultColor: '#dc2626',
+    accentColor: '#f8fafc',
   },
   civic: {
     type: 'civic',
@@ -494,31 +539,35 @@ export function createInitialVehicles(): VehicleState[] {
     roadDir?: 1 | -1;
     aiProgress?: number;
   }> = [
-    // Showcase Exóticos y Motores en Santo Domingo (Av. Máximo Gómez, al sur de la rotonda de 30.8m)
-    { id: 'v_civic_sd', type: 'civic', x: 36, z: 109, yaw: Math.PI - 0.1, color: '#f8fafc', neonColor: '#ef4444' },
-    { id: 'v_ferrari_sd', type: 'ferrari', x: 54, z: 109, yaw: Math.PI + 0.12, color: '#dc2626', neonColor: '#facc15' },
-    { id: 'v_bugatti_sd', type: 'bugatti', x: 57, z: 116, yaw: Math.PI + 0.22, color: '#0369a1', neonColor: '#38bdf8' },
-    { id: 'v_g63_sd', type: 'g63', x: 33, z: 116, yaw: Math.PI - 0.22, color: '#0b0f19', neonColor: '#e2e8f0' },
-    { id: 'v_cg_sd', type: 'cg150', x: 42, z: 106, yaw: Math.PI, color: '#dc2626' },
-    { id: 'v_sbk_sd', type: 'superbike', x: 48, z: 106, yaw: Math.PI, color: '#16a34a', neonColor: '#22c55e' },
+    // Showcase Portada en Santo Domingo (Av. Máximo Gómez, al sur de la rotonda de 30.8m)
+    { id: 'v_bmwm4_sd', type: 'bmwm4', x: 37, z: 109, yaw: Math.PI - 0.14, color: '#f8fafc', neonColor: '#38bdf8' },
+    { id: 'v_clasico_sd', type: 'clasico', x: 53, z: 109, yaw: Math.PI + 0.14, color: '#dc2626', neonColor: '#facc15' },
+    { id: 'v_enduro_sd', type: 'enduro', x: 43, z: 106, yaw: Math.PI - 0.06, color: '#f8fafc', neonColor: '#dc2626' },
+    { id: 'v_cg_sd', type: 'cg150', x: 47, z: 106, yaw: Math.PI + 0.06, color: '#2563eb' },
+    { id: 'v_civic_sd', type: 'civic', x: 31, z: 115, yaw: Math.PI - 0.24, color: '#f8fafc', neonColor: '#ef4444' },
+    { id: 'v_ferrari_sd', type: 'ferrari', x: 59, z: 115, yaw: Math.PI + 0.24, color: '#dc2626', neonColor: '#facc15' },
+    { id: 'v_bugatti_sd', type: 'bugatti', x: 56, z: 120, yaw: Math.PI + 0.26, color: '#0369a1', neonColor: '#38bdf8' },
+    { id: 'v_g63_sd', type: 'g63', x: 34, z: 120, yaw: Math.PI - 0.26, color: '#0b0f19', neonColor: '#e2e8f0' },
+    { id: 'v_sbk_sd', type: 'superbike', x: 49, z: 118, yaw: Math.PI, color: '#16a34a', neonColor: '#22c55e' },
 
     // Bajos de Haina (Taller de Motores & Calle El Taller)
     { id: 'v_cg_haina1', type: 'cg150', x: -119, z: 60, yaw: 0.3, color: '#2563eb' },
+    { id: 'v_enduro_haina', type: 'enduro', x: -125, z: 59, yaw: 0.1, color: '#f8fafc' },
     { id: 'v_sbk_haina', type: 'superbike', x: -131, z: 60, yaw: -0.35, color: '#ef4444' },
-    { id: 'v_civic_haina', type: 'civic', x: -148, z: 64, yaw: Math.PI / 2, color: '#111827', neonColor: '#f59e0b' },
+    { id: 'v_bmwm4_haina', type: 'bmwm4', x: -148, z: 64, yaw: Math.PI / 2, color: '#f8fafc', neonColor: '#38bdf8' },
     { id: 'v_concho_haina', type: 'concho', x: -115, z: 77, yaw: Math.PI / 2, color: '#e11d48' },
 
     // Santiago (El Cibao / Monumento)
     { id: 'v_g63_sti', type: 'g63', x: 15, z: -114, yaw: Math.PI / 2, color: '#18181b' },
-    { id: 'v_ferrari_sti', type: 'ferrari', x: -24, z: -114, yaw: -Math.PI / 2, color: '#facc15' },
+    { id: 'v_clasico_sti', type: 'clasico', x: -24, z: -114, yaw: -Math.PI / 2, color: '#dc2626' },
     { id: 'v_concho_sti', type: 'concho', x: 52, z: -104, yaw: Math.PI, color: '#22c55e' },
 
     // Punta Cana / La Romana
     { id: 'v_bugatti_pc', type: 'bugatti', x: 192, z: 42, yaw: -0.6, color: '#0f172a', neonColor: '#38bdf8' },
-    { id: 'v_g63_pc', type: 'g63', x: 205, z: 80, yaw: 0, color: '#f8fafc' },
+    { id: 'v_bmwm4_pc', type: 'bmwm4', x: 205, z: 80, yaw: 0, color: '#f8fafc' },
 
     // Samaná / El Sur
-    { id: 'v_sbk_sam', type: 'superbike', x: -206, z: -55, yaw: 0.9, color: '#2563eb' },
+    { id: 'v_enduro_sam', type: 'enduro', x: -206, z: -55, yaw: 0.9, color: '#f8fafc' },
 
     // Strict Lane-Following Civilian Traffic AI (starts cleanly on road segment lanes)
     { id: 'ai_concho_1', type: 'concho', x: 10, z: 129, yaw: Math.PI / 2, color: '#fbbf24', isCivilianAI: true, roadSegIndex: 3, roadDir: 1, aiProgress: 0.25 },
@@ -747,11 +796,11 @@ export const MISSIONS: Record<string, MissionSpec> = {
 export const BUILDING_COLLIDERS: BuildingCollider[] = [];
 
 export const NPC_PALETTE = {
-  skins: ['#5a3622', '#6f452d', '#7c4d32', '#8d5c3e', '#a67352', '#4c2c1b'],
-  shirts: ['#ef4444', '#2563eb', '#f59e0b', '#10b981', '#f8fafc', '#0f172a', '#eab308', '#ec4899'],
-  pants: ['#1e293b', '#334155', '#1d4ed8', '#3f3f46', '#78350f', '#0f172a'],
-  shoes: ['#f8fafc', '#ef4444', '#0f172a', '#facc15', '#3b82f6'],
-  caps: ['#dc2626', '#1e3a8a', '#0f172a', '#f59e0b', '#15803d'],
+  skins: ['#6b422a', '#7f5034', '#946242', '#a87553', '#5c3822', '#b3805d'],
+  shirts: ['#0d0f14', '#111318', '#0f172a', '#f8fafc', '#18181b', '#dc2626', '#0d0f14', '#1e293b'],
+  pants: ['#0f172a', '#1e293b', '#1d4ed8', '#27272a', '#f1f5f9', '#111827'],
+  shoes: ['#f8fafc', '#0f172a', '#ef4444', '#f8fafc', '#1e293b'],
+  caps: ['#090b10', '#0f172a', '#dc2626', '#1e3a8a', '#111827'],
 };
 
 export function createRoadWaypoints(): Array<{ x: number; z: number }> {
