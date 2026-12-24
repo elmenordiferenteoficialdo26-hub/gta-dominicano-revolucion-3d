@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { VehicleType } from '../types';
 import { ProceduralTextures } from '../textures';
+import { createRdFleetRig, RD_FLEET_TYPES } from './rdFleet';
 
 export interface VehicleRig {
   root: THREE.Group;
@@ -141,6 +142,9 @@ export function createVehicleRig(
   neonColor: string,
   textures: ProceduralTextures
 ): VehicleRig {
+  if (RD_FLEET_TYPES.has(type)) {
+    return createRdFleetRig(type, paintColor, textures);
+  }
   const mats: THREE.Material[] = [];
   const reg = <T extends THREE.Material>(m: T): T => {
     mats.push(m);

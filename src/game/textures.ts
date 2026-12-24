@@ -48,6 +48,14 @@ export interface ProceduralTextures {
   plazaSunburst: THREE.CanvasTexture;
   roundaboutAsphalt: THREE.CanvasTexture;
   weatheredConcrete: THREE.CanvasTexture;
+  vicicSign: THREE.CanvasTexture;
+  toyotaWhite: THREE.CanvasTexture;
+  daihatsuSign: THREE.CanvasTexture;
+  decal115: THREE.CanvasTexture;
+  decalSuzuki: THREE.CanvasTexture;
+  decal90: THREE.CanvasTexture;
+  pnHood: THREE.CanvasTexture;
+  pnMotoSide: THREE.CanvasTexture;
   skinMap: THREE.CanvasTexture;
   skinRoughness: THREE.CanvasTexture;
   eyeIris: THREE.CanvasTexture;
@@ -1041,6 +1049,43 @@ function makeContactShadow(): THREE.CanvasTexture {
   return tex;
 }
 
+// Crisp flat vehicle signage/decal canvas generator
+function makeVehicleTextDecal(
+  bg: string,
+  text: string,
+  fg: string,
+  subtext?: string,
+  borderColor?: string,
+  aniso = 8
+): THREE.CanvasTexture {
+  const w = 512;
+  const h = 160;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+  if (borderColor) {
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, w - 10, h - 10);
+  }
+  ctx.fillStyle = fg;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `900 ${subtext ? 76 : 96}px "Arial Black", "Oswald", sans-serif`;
+  ctx.fillText(text, w / 2, subtext ? h * 0.42 : h * 0.52);
+  if (subtext) {
+    ctx.font = '800 32px "Arial", sans-serif';
+    ctx.fillText(subtext, w / 2, h * 0.78);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(8, aniso);
+  return tex;
+}
+
 export function createProceduralTextures(maxAniso = 8): ProceduralTextures {
   const asphaltSet = makeAsphaltSet(maxAniso);
   const concreteSet = makeConcreteSet(maxAniso);
@@ -1075,6 +1120,14 @@ export function createProceduralTextures(maxAniso = 8): ProceduralTextures {
     plazaSunburst: makePlazaSunburst(maxAniso),
     roundaboutAsphalt: makeRoundaboutAsphalt(maxAniso),
     weatheredConcrete: makeWeatheredConcrete(maxAniso),
+    vicicSign: makeVehicleTextDecal('#dc2626', 'VICIC', '#ffffff', undefined, '#dc2626', maxAniso),
+    toyotaWhite: makeVehicleTextDecal('#111827', 'TOYOTA', '#f8fafc', undefined, '#111827', maxAniso),
+    daihatsuSign: makeVehicleTextDecal('#dc2626', 'DAIHATSU', '#f8fafc', undefined, undefined, maxAniso),
+    decal115: makeVehicleTextDecal('#b91c1c', '115', '#fef08a', undefined, '#7f1d1d', maxAniso),
+    decalSuzuki: makeVehicleTextDecal('#1d4ed8', 'SUZUKI', '#ffffff', undefined, '#1e3a8a', maxAniso),
+    decal90: makeVehicleTextDecal('#0f1117', '90', '#f8fafc', undefined, '#334155', maxAniso),
+    pnHood: makeVehicleTextDecal('#f8fafc', 'POLICÍA', '#1e3a8a', 'NACIONAL', '#2563eb', maxAniso),
+    pnMotoSide: makeVehicleTextDecal('#f8fafc', 'POLICÍA', '#1e3a8a', 'NACIONAL · RD', '#2563eb', maxAniso),
     eyeIris: makeEyeIris(maxAniso),
     contactShadow: makeContactShadow(),
     dispose() {

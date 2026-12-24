@@ -236,14 +236,85 @@ export class DominicanSoundEngine {
           this.engineOsc.type = 'square';
           this.engineOsc.frequency.setTargetAtTime(baseFreq + absR * revRange, now, 0.06);
           this.engineSubOsc.frequency.setTargetAtTime((baseFreq + absR * revRange) * 0.5, now, 0.06);
-        } else if (vehicleType === 'cg150' || vehicleType === 'enduro') {
-          // Snappy single-cylinder dirtbike / CG-150
-          baseFreq = vehicleType === 'enduro' ? 102 : 94;
-          revRange = vehicleType === 'enduro' ? 245 : 215;
-          cutoff = vehicleType === 'enduro' ? 920 : 780;
+        } else if (vehicleType === 'lamborghini') {
+          // High-revving naturally aspirated V10 howl
+          baseFreq = 104;
+          revRange = 330;
+          cutoff = 1750;
+          subMult = 0.75;
           this.engineOsc.type = 'sawtooth';
-          this.engineOsc.frequency.setTargetAtTime(baseFreq + absR * revRange + (isWheelie ? 64 : 0), now, 0.048);
-          this.engineSubOsc.frequency.setTargetAtTime((baseFreq + absR * revRange) * 0.5, now, 0.048);
+          this.engineOsc.frequency.setTargetAtTime(baseFreq + absR * revRange, now, 0.038);
+          this.engineSubOsc.frequency.setTargetAtTime((baseFreq + absR * revRange) * subMult, now, 0.038);
+        } else if (vehicleType === 'rolls_royce') {
+          // Whisper-smooth luxury twin-turbo V12 hum
+          baseFreq = 42;
+          revRange = 98;
+          cutoff = 360;
+          subMult = 0.5;
+          this.engineOsc.type = 'triangle';
+          this.engineOsc.frequency.setTargetAtTime(baseFreq + absR * revRange, now, 0.07);
+          this.engineSubOsc.frequency.setTargetAtTime((baseFreq + absR * revRange) * subMult, now, 0.07);
+        } else if (vehicleType === 'amg_suv') {
+          // Deep AMG SUV V8 rumble
+          baseFreq = 52;
+          revRange = 148;
+          cutoff = 620;
+          this.engineOsc.type = 'square';
+          this.engineOsc.frequency.setTargetAtTime(baseFreq + absR * revRange, now, 0.052);
+          this.engineSubOsc.frequency.setTargetAtTime((baseFreq + absR * revRange) * 0.5, now, 0.052);
+        } else if (
+          vehicleType === 'guagua' ||
+          vehicleType === 'daihatsu' ||
+          vehicleType === 'mercedes_van'
+        ) {
+          // Utility diesel chug for guagua VICIC / Daihatsu truck / Mercedes Van
+          baseFreq = vehicleType === 'daihatsu' ? 40 : 48;
+          revRange = 102;
+          cutoff = 380;
+          this.engineOsc.type = 'sawtooth';
+          this.engineOsc.frequency.setTargetAtTime(baseFreq + absR * revRange, now, 0.065);
+          this.engineSubOsc.frequency.setTargetAtTime((baseFreq + absR * revRange) * 0.5, now, 0.065);
+        } else if (
+          vehicleType === 'hilux' ||
+          vehicleType === 'toyota_red' ||
+          vehicleType === 'mitsubishi' ||
+          vehicleType === 'pn_pickup' ||
+          vehicleType === 'pn_explorer' ||
+          vehicleType === 'pn_suv'
+        ) {
+          // Muscular 4x4 turbo-diesel / patrol SUV purr
+          baseFreq = 54;
+          revRange = 135;
+          cutoff = 520;
+          this.engineOsc.type = 'sawtooth';
+          this.engineOsc.frequency.setTargetAtTime(baseFreq + absR * revRange, now, 0.055);
+          this.engineSubOsc.frequency.setTargetAtTime((baseFreq + absR * revRange) * 0.5, now, 0.055);
+        } else if (
+          vehicleType === 'cg150' ||
+          vehicleType === 'enduro' ||
+          vehicleType === 'motor115' ||
+          vehicleType === 'suzuki' ||
+          vehicleType === 'motor90' ||
+          vehicleType === 'pn_moto'
+        ) {
+          // Snappy single-cylinder / 2-stroke Dominican street bike
+          baseFreq =
+            vehicleType === 'motor90'
+              ? 112
+              : vehicleType === 'suzuki'
+              ? 106
+              : vehicleType === 'motor115'
+              ? 98
+              : vehicleType === 'pn_moto'
+              ? 118
+              : vehicleType === 'enduro'
+              ? 102
+              : 94;
+          revRange = vehicleType === 'pn_moto' ? 280 : vehicleType === 'enduro' ? 245 : 225;
+          cutoff = vehicleType === 'motor90' ? 980 : 860;
+          this.engineOsc.type = 'sawtooth';
+          this.engineOsc.frequency.setTargetAtTime(baseFreq + absR * revRange + (isWheelie ? 68 : 0), now, 0.045);
+          this.engineSubOsc.frequency.setTargetAtTime((baseFreq + absR * revRange) * 0.5, now, 0.045);
         } else {
           baseFreq = vehicleType === 'sonata' ? 68 : 54;
           revRange = 125;
@@ -276,7 +347,14 @@ export class DominicanSoundEngine {
     // Horn
     if (this.hornGain && this.hornOsc1 && this.hornOsc2) {
       if (hornActive && inVehicle) {
-        const isMoto = vehicleType === 'cg150' || vehicleType === 'superbike' || vehicleType === 'enduro';
+        const isMoto =
+          vehicleType === 'cg150' ||
+          vehicleType === 'superbike' ||
+          vehicleType === 'enduro' ||
+          vehicleType === 'motor115' ||
+          vehicleType === 'suzuki' ||
+          vehicleType === 'motor90' ||
+          vehicleType === 'pn_moto';
         this.hornOsc1.frequency.setValueAtTime(isMoto ? 520 : 380, now);
         this.hornOsc2.frequency.setValueAtTime(isMoto ? 660 : 478, now);
         this.hornGain.gain.setTargetAtTime(0.24, now, 0.02);

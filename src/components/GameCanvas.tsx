@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer } from '@react-three/drei';
 import * as THREE from 'three';
@@ -15,6 +15,7 @@ import {
   RadioStationId,
   TimeMode,
   VehicleState,
+  VehicleType,
   WorldColliders,
 } from '../game/types';
 import {
@@ -35,9 +36,24 @@ import { createProceduralTextures } from '../game/textures';
 import { buildDominicanWorld } from '../game/worldBuilder';
 import { createHumanRig, HumanRig, updateHumanAnimation } from '../game/models/humanRig';
 import { createVehicleRig, createHelicopterRig, HelicopterRig, VehicleRig } from '../game/models/vehicles';
+import {
+  createGlbHumanRig,
+  createGlbSupercarRig,
+  GlbAssetBundle,
+  GlbAssetLoader,
+  GlbHumanRig,
+  updateGlbHumanAnimation,
+} from '../game/models/glbAssets';
 import { DominicanSoundEngine } from '../game/audio/soundEngine';
 
 const SAVE_KEY = 'gta_dominicano_save_v1';
+
+const isPoliceVehicleType = (type: VehicleType): boolean =>
+  type === 'patrulla' ||
+  type === 'pn_pickup' ||
+  type === 'pn_explorer' ||
+  type === 'pn_suv' ||
+  type === 'pn_moto';
 
 const isSoftwareGl = (() => {
   if (typeof document === 'undefined') return false;
@@ -463,12 +479,20 @@ function DominicanWorldScene({
   const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
   const fillLightRef = useRef<THREE.DirectionalLight | null>(null);
 
+  const [glbBundle, setGlbBundle] = useState<GlbAssetBundle | null>(null);
+  const handleGlbLoaded = useCallback((bundle: GlbAssetBundle) => {
+    setGlbBundle((prev) => prev ?? bundle);
+  }, []);
+
   const rigsRef = useRef<{
     player: HumanRig;
     celebrities: Map<string, HumanRig>;
     ambients: Map<string, HumanRig>;
     vehicles: Map<string, VehicleRig>;
     helicopter: HelicopterRig;
+    glbPlayer?: GlbHumanRig;
+    glbCelebrities?: Map<string, GlbHumanRig>;
+    glbAmbients?: Map<string, GlbHumanRig>;
   } | null>(null);
 
   const spawnImpactSparks = (x: number, y: number, z: number, nx: number, nz: number, count = 12) => {
@@ -620,6 +644,9 @@ function DominicanWorldScene({
       playerRig.dispose();
       celebMap.forEach((r) => r.dispose());
       ambMap.forEach((r) => r.dispose());
+      rigsRef.current?.glbPlayer?.dispose();
+      rigsRef.current?.glbCelebrities?.forEach((r) => r.dispose());
+      rigsRef.current?.glbAmbients?.forEach((r) => r.dispose());
       vehMap.forEach((r) => r.dispose());
       heliRig.dispose();
       worldBundle.world.dispose();
@@ -627,6 +654,81 @@ function DominicanWorldScene({
       soundRef.current?.dispose();
     };
   }, [gl, scene, worldBundle]);
+
+  // Swap procedural humans with REAL Soldier.glb / Michelle.glb (SkeletonUtils + AnimationMixer + Box3 y=0)
+  // and swap Bugatti / Ferrari / Lamborghini with REAL ferrari.glb chassis!
+  useEffect(() => {
+    const actorGroup = actorGroupRef.current;
+    const rigs = rigsRef.current;
+    if (!glbBundle || !actorGroup || !rigs || rigs.glbPlayer) return;
+
+    const contactTex = worldBundle.textures.contactShadow;
+
+    // 1. Protagonist -> Soldier.glb grounded at y = 0
+    const glbPlayer = createGlbHumanRig(glbBundle, 'soldier', {
+      tintColor: '#e2e8f0',
+      scale: 1.0,
+      contactShadowTex: contactTex,
+    });
+    glbPlayer.root.position.set(simRef.current.playerX, simRef.current.playerY, simRef.current.playerZ);
+    glbPlayer.root.rotation.y = simRef.current.playerYaw;
+    actorGroup.add(glbPlayer.root);
+    rigs.player.root.visible = false;
+    rigs.glbPlayer = glbPlayer;
+
+    // 2. Celebrity NPCs -> Soldier.glb / Michelle.glb with authentic Mixamo rigs
+    const glbCelebs = new Map<string, GlbHumanRig>();
+    CELEBRITY_NPCS.forEach((c) => {
+      const oldRig = rigs.celebrities.get(c.id);
+      if (oldRig) oldRig.root.visible = false;
+      const variant = c.role === 'dembow' ? 'michelle' : 'soldier';
+      const rig = createGlbHumanRig(glbBundle, variant, {
+        tintColor: c.shirtColor,
+        scale: 1.0,
+        contactShadowTex: contactTex,
+        isDancing: c.role === 'dembow',
+      });
+      rig.root.position.set(c.x, getSurfaceHeight(c.x, c.z), c.z);
+      rig.root.rotation.y = c.yaw;
+      actorGroup.add(rig.root);
+      glbCelebs.set(c.id, rig);
+    });
+    rigs.glbCelebrities = glbCelebs;
+
+    // 3. Ambient Pedestrians -> mix of real Soldier.glb & Michelle.glb (dancers play SambaDance!)
+    const glbAmbs = new Map<string, GlbHumanRig>();
+    simRef.current.ambients.forEach((a, idx) => {
+      const oldRig = rigs.ambients.get(a.id);
+      if (oldRig) oldRig.root.visible = false;
+      const useMichelle = Boolean(a.isDancing || idx % 3 === 1);
+      const rig = createGlbHumanRig(glbBundle, useMichelle ? 'michelle' : 'soldier', {
+        tintColor: a.shirtColor,
+        scale: useMichelle ? 0.98 : 1.0,
+        contactShadowTex: contactTex,
+        isDancing: a.isDancing,
+      });
+      rig.root.position.set(a.x, getSurfaceHeight(a.x, a.z), a.z);
+      rig.root.rotation.y = a.yaw;
+      actorGroup.add(rig.root);
+      glbAmbs.set(a.id, rig);
+    });
+    rigs.glbAmbients = glbAmbs;
+
+    // 4. Supercars (#1 Bugatti Chiron, #2 Ferrari, #18 Lamborghini Huracán) -> real ferrari.glb!
+    simRef.current.vehicles.forEach((v) => {
+      if (v.type !== 'bugatti' && v.type !== 'ferrari' && v.type !== 'lamborghini') return;
+      const prev = rigs.vehicles.get(v.id);
+      if (prev) {
+        actorGroup.remove(prev.root);
+        prev.dispose();
+      }
+      const realCar = createGlbSupercarRig(glbBundle, v.type, v.color, v.neonColor);
+      realCar.root.position.set(v.x, v.y, v.z);
+      realCar.root.rotation.y = v.yaw;
+      actorGroup.add(realCar.root);
+      rigs.vehicles.set(v.id, realCar);
+    });
+  }, [glbBundle, worldBundle]);
 
   const persistSave = () => {
     try {
@@ -655,7 +757,7 @@ function DominicanWorldScene({
         if (soundRef.current?.getStation() === 'off') soundRef.current.setStation('dembow');
         simRef.current.started = true;
         onStartedChange(true);
-        pushToast('Santo Domingo', 'BMW M4 · Clásico 64 · Enduro · CG-150 · Helicóptero', 'gold');
+        pushToast('Santo Domingo', '19 Vehículos · Bugatti · Ferrari · Lamborghini · PN · Motores', 'gold');
       },
       enableIntroMusic() {
         soundRef.current?.unlock();
@@ -842,7 +944,7 @@ function DominicanWorldScene({
             s.playerZ = exitCheck.z;
             s.playerY = getSurfaceHeight(s.playerX, s.playerZ);
             s.playerYaw = v.yaw;
-            if (v.type === 'patrulla') v.sirenOn = false;
+            if (isPoliceVehicleType(v.type)) v.sirenOn = false;
           }
           return;
         }
@@ -1127,8 +1229,13 @@ function DominicanWorldScene({
 
     if (!rigs) return;
 
-    // Update Celebrity NPCs via THREE.AnimationMixer with speaking lip-sync during dialogue!
+    // Update Celebrity NPCs via THREE.AnimationMixer (real GLB Soldier/Michelle when loaded!)
     CELEBRITY_NPCS.forEach((npc) => {
+      const glbRig = rigs.glbCelebrities?.get(npc.id);
+      if (glbRig) {
+        updateGlbHumanAnimation(glbRig, npc.role === 'dembow' ? 'dance' : 'idle', dt, 1);
+        return;
+      }
       const rig = rigs.celebrities.get(npc.id);
       if (!rig) return;
       const isSpeaking = s.dialogueNpc?.id === npc.id;
@@ -1145,9 +1252,13 @@ function DominicanWorldScene({
 
     // Update Ambient NPCs via THREE.AnimationMixer with hit reaction & knockback physics
     s.ambients.forEach((a) => {
+      const glbRig = rigs.glbAmbients?.get(a.id);
       const rig = rigs.ambients.get(a.id);
-      if (!rig) return;
+      if (!rig && !glbRig) return;
       if (a.downedTimer > 0) a.downedTimer = Math.max(0, a.downedTimer - dt);
+
+      let mode: 'idle' | 'walk' | 'run' | 'dance' = 'idle';
+      let speedRatio = 1.0;
 
       if (a.hitTimer > 0) {
         a.hitTimer = Math.max(0, a.hitTimer - dt);
@@ -1161,9 +1272,20 @@ function DominicanWorldScene({
         const damp = Math.exp(-6.5 * dt);
         a.knockbackVx *= damp;
         a.knockbackVz *= damp;
-        updateHumanAnimation(rig, 'hit_react', dt, 1.0);
+        if (glbRig) {
+          updateGlbHumanAnimation(glbRig, 'idle', dt, 1.0);
+          glbRig.model.rotation.z = Math.sin(a.hitTimer * 24) * 0.25;
+        } else if (rig) {
+          updateHumanAnimation(rig, 'hit_react', dt, 1.0);
+        }
       } else if (a.isDancing) {
-        updateHumanAnimation(rig, 'dance', dt);
+        mode = 'dance';
+        if (glbRig) {
+          glbRig.model.rotation.z = 0;
+          updateGlbHumanAnimation(glbRig, 'dance', dt, 1.0);
+        } else if (rig) {
+          updateHumanAnimation(rig, 'dance', dt);
+        }
       } else {
         const prevX = a.x;
         const prevZ = a.z;
@@ -1174,15 +1296,26 @@ function DominicanWorldScene({
         const stepSpeed = Math.hypot(col.x - prevX, col.z - prevZ) / Math.max(dt, 0.001);
         if (stepSpeed > 0.15) {
           a.yaw = Math.atan2(col.x - prevX, col.z - prevZ);
-          updateHumanAnimation(rig, 'walk', dt, THREE.MathUtils.clamp(stepSpeed / 2.2, 0.6, 1.3));
-        } else {
-          updateHumanAnimation(rig, 'idle', dt);
+          mode = 'walk';
+          speedRatio = THREE.MathUtils.clamp(stepSpeed / 1.45, 0.65, 1.4);
         }
         a.x = col.x;
         a.z = col.z;
+        if (glbRig) {
+          glbRig.model.rotation.z = 0;
+          updateGlbHumanAnimation(glbRig, mode, dt, speedRatio);
+        } else if (rig) {
+          updateHumanAnimation(rig, mode === 'walk' ? 'walk' : 'idle', dt, THREE.MathUtils.clamp(stepSpeed / 2.2, 0.6, 1.3));
+        }
       }
-      rig.root.position.set(a.x, getSurfaceHeight(a.x, a.z), a.z);
-      rig.root.rotation.y = a.yaw;
+      const gy = getSurfaceHeight(a.x, a.z);
+      if (glbRig) {
+        glbRig.root.position.set(a.x, gy, a.z);
+        glbRig.root.rotation.y = a.yaw;
+      } else if (rig) {
+        rig.root.position.set(a.x, gy, a.z);
+        rig.root.rotation.y = a.yaw;
+      }
     });
 
     if (s.wantedStars > 0 && !s.busted && !s.wasted) {
@@ -1240,7 +1373,13 @@ function DominicanWorldScene({
           const steerIn = (inp.left ? 1 : 0) - (inp.right ? 1 : 0);
 
           // Trigger exhaust backfire pop on high-RPM throttle lift-off!
-          const isBackfireCar = v.type === 'civic' || v.type === 'bmwm4' || v.type === 'ferrari' || v.type === 'bugatti' || v.type === 'superbike';
+          const isBackfireCar =
+            v.type === 'civic' ||
+            v.type === 'bmwm4' ||
+            v.type === 'ferrari' ||
+            v.type === 'bugatti' ||
+            v.type === 'lamborghini' ||
+            v.type === 'superbike';
           if (isBackfireCar && v.prevThrottle > 0 && throttle <= 0 && v.speed > spec.maxSpeed * 0.36) {
             v.backfireTimer = 0.22;
             soundRef.current?.playBackfirePop();
@@ -1417,7 +1556,7 @@ function DominicanWorldScene({
               enteringVeh.isCivilianAI = false;
               s.playerX = enteringVeh.x;
               s.playerZ = enteringVeh.z;
-              if (enteringVeh.isPoliceAI || enteringVeh.type === 'patrulla') {
+              if (enteringVeh.isPoliceAI || isPoliceVehicleType(enteringVeh.type)) {
                 enteringVeh.isPoliceAI = false;
                 enteringVeh.sirenOn = true;
                 if (s.wantedStars < 2) {
@@ -1554,9 +1693,10 @@ function DominicanWorldScene({
         // Scale & fade contact shadow beneath feet based on jump height above floor/roof
         const heightAbove = Math.max(0, s.playerY - supportY);
         const shadowScale = Math.max(0.45, 1.0 - heightAbove * 0.18);
-        rigs.player.contactShadow.scale.setScalar(shadowScale);
-        rigs.player.contactShadow.position.y = -heightAbove + 0.02;
-        (rigs.player.contactShadow.material as THREE.MeshStandardMaterial).opacity =
+        const shadowTarget = rigs.glbPlayer ? rigs.glbPlayer.contactShadow : rigs.player.contactShadow;
+        shadowTarget.scale.setScalar(shadowScale);
+        shadowTarget.position.y = -heightAbove + 0.025;
+        (shadowTarget.material as THREE.MeshBasicMaterial | THREE.MeshStandardMaterial).opacity =
           Math.max(0.18, 0.62 - heightAbove * 0.14);
 
         // Smooth head look-at tracking toward camera direction
@@ -1564,20 +1704,37 @@ function DominicanWorldScene({
         const headLookYaw = Math.abs(headDiff) < 1.8 ? headDiff * 0.65 : 0;
 
         // Exact animation clip sync via THREE.AnimationMixer!
-        if (specialClip) {
-          updateHumanAnimation(rigs.player, specialClip, dt, specialSpeed, 0, 0);
-        } else if (!s.onGround) {
-          updateHumanAnimation(rigs.player, 'jump', dt, 1.0, headLookYaw, 0);
-        } else if (s.playerMoveSpeed < 0.35) {
-          updateHumanAnimation(rigs.player, 'idle', dt, 1.0, headLookYaw, 0);
-        } else if (inp.sprint && s.playerMoveSpeed > 4.6) {
-          updateHumanAnimation(rigs.player, 'run', dt, 1.4, headLookYaw * 0.3, -0.05);
+        if (rigs.glbPlayer) {
+          if (specialClip === 'walk') {
+            updateGlbHumanAnimation(rigs.glbPlayer, 'walk', dt, specialSpeed);
+          } else if (specialClip) {
+            updateGlbHumanAnimation(rigs.glbPlayer, 'idle', dt, 1.0);
+          } else if (!s.onGround) {
+            updateGlbHumanAnimation(rigs.glbPlayer, 'run', dt, 0.55);
+          } else if (s.playerMoveSpeed < 0.35) {
+            updateGlbHumanAnimation(rigs.glbPlayer, 'idle', dt, 1.0);
+          } else if (inp.sprint && s.playerMoveSpeed > 4.6) {
+            updateGlbHumanAnimation(rigs.glbPlayer, 'run', dt, THREE.MathUtils.clamp(s.playerMoveSpeed / 6.2, 0.9, 1.45));
+          } else {
+            updateGlbHumanAnimation(rigs.glbPlayer, 'walk', dt, THREE.MathUtils.clamp(s.playerMoveSpeed / 2.6, 0.75, 1.55));
+          }
         } else {
-          updateHumanAnimation(rigs.player, 'walk', dt, s.playerMoveSpeed / 3.4, headLookYaw * 0.5, 0);
+          if (specialClip) {
+            updateHumanAnimation(rigs.player, specialClip, dt, specialSpeed, 0, 0);
+          } else if (!s.onGround) {
+            updateHumanAnimation(rigs.player, 'jump', dt, 1.0, headLookYaw, 0);
+          } else if (s.playerMoveSpeed < 0.35) {
+            updateHumanAnimation(rigs.player, 'idle', dt, 1.0, headLookYaw, 0);
+          } else if (inp.sprint && s.playerMoveSpeed > 4.6) {
+            updateHumanAnimation(rigs.player, 'run', dt, 1.4, headLookYaw * 0.3, -0.05);
+          } else {
+            updateHumanAnimation(rigs.player, 'walk', dt, s.playerMoveSpeed / 3.4, headLookYaw * 0.5, 0);
+          }
         }
       }
     } else if (!s.inVehicleId) {
-      updateHumanAnimation(rigs.player, 'idle', dt);
+      if (rigs.glbPlayer) updateGlbHumanAnimation(rigs.glbPlayer, 'idle', dt);
+      else updateHumanAnimation(rigs.player, 'idle', dt);
     }
 
     // Strict Lane-Following AI Traffic & PN Patrols + Solid Collision Enforcement
@@ -1799,16 +1956,36 @@ function DominicanWorldScene({
 
     if (activeVeh) {
       const isMoto = VEHICLE_SPECS[activeVeh.type].isMoto;
-      rigs.player.root.visible = isMoto;
-      if (isMoto) {
-        rigs.player.root.position.set(
-          activeVeh.x - Math.sin(activeVeh.yaw) * 0.16,
-          activeVeh.y + (activeVeh.type === 'enduro' ? 0.34 : 0.15),
-          activeVeh.z - Math.cos(activeVeh.yaw) * 0.16
-        );
-        rigs.player.root.rotation.set(activeVeh.wheelieAngle * 0.85, activeVeh.yaw, activeVeh.leanAngle * 0.9);
-        updateHumanAnimation(rigs.player, 'drive_moto', dt);
+      const motoOffsetY = activeVeh.type === 'enduro' || activeVeh.type === 'pn_moto' ? 0.32 : 0.14;
+      if (rigs.glbPlayer) {
+        rigs.player.root.visible = false;
+        rigs.glbPlayer.root.visible = isMoto;
+        if (isMoto) {
+          rigs.glbPlayer.root.position.set(
+            activeVeh.x - Math.sin(activeVeh.yaw) * 0.16,
+            activeVeh.y + motoOffsetY,
+            activeVeh.z - Math.cos(activeVeh.yaw) * 0.16
+          );
+          rigs.glbPlayer.root.rotation.set(activeVeh.wheelieAngle * 0.85, activeVeh.yaw, activeVeh.leanAngle * 0.9);
+          updateGlbHumanAnimation(rigs.glbPlayer, 'idle', dt);
+        }
+      } else {
+        rigs.player.root.visible = isMoto;
+        if (isMoto) {
+          rigs.player.root.position.set(
+            activeVeh.x - Math.sin(activeVeh.yaw) * 0.16,
+            activeVeh.y + motoOffsetY,
+            activeVeh.z - Math.cos(activeVeh.yaw) * 0.16
+          );
+          rigs.player.root.rotation.set(activeVeh.wheelieAngle * 0.85, activeVeh.yaw, activeVeh.leanAngle * 0.9);
+          updateHumanAnimation(rigs.player, 'drive_moto', dt);
+        }
       }
+    } else if (rigs.glbPlayer) {
+      rigs.player.root.visible = false;
+      rigs.glbPlayer.root.visible = true;
+      rigs.glbPlayer.root.position.set(s.playerX, s.playerY, s.playerZ);
+      rigs.glbPlayer.root.rotation.set(0, s.playerYaw, 0);
     } else {
       rigs.player.root.visible = true;
       rigs.player.root.position.set(s.playerX, s.playerY, s.playerZ);
@@ -2016,6 +2193,10 @@ function DominicanWorldScene({
         shadow-normalBias={0.04}
       />
       <directionalLight ref={fillLightRef} position={[-120, 60, -100]} intensity={0.45} color="#7dd3fc" />
+
+      <Suspense fallback={null}>
+        <GlbAssetLoader onLoaded={handleGlbLoaded} />
+      </Suspense>
 
       {!isSoftwareGl && <BloomComposer active={true} />}
     </>
