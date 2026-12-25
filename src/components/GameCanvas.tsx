@@ -37,7 +37,9 @@ import { buildDominicanWorld } from '../game/worldBuilder';
 import { createHumanRig, HumanRig, updateHumanAnimation } from '../game/models/humanRig';
 import { createVehicleRig, createHelicopterRig, HelicopterRig, VehicleRig } from '../game/models/vehicles';
 import {
+  buildCustomCharacterClips,
   buildRetargetedMichelleClips,
+  createCustomCharacterRig,
   createGlbHumanRig,
   createGlbSupercarRig,
   GlbAssetBundle,
@@ -492,6 +494,7 @@ function DominicanWorldScene({
     michelle: false,
     michelleRetargeted: false,
     ferrari: false,
+    character: false,
   });
 
   const rigsRef = useRef<{
@@ -681,20 +684,68 @@ function DominicanWorldScene({
     const contactTex = worldBundle.textures.contactShadow;
     const applied = glbAppliedRef.current;
 
-    // 1. REAL Soldier.glb -> Protagonist + standing Celebrity contacts
-    if (glbBundle.soldierScene && glbBundle.soldierClips && !applied.soldier) {
-      applied.soldier = true;
-      const glbPlayer = createGlbHumanRig(glbBundle, 'soldier', {
-        tintColor: '#e2e8f0',
-        scale: 1.0,
+    // 0. CUSTOM PROTAGONIST character (3).glb + Mixamo Idle/Walking FBX -> REPLACES Soldier player
+    // Build retargeted clips when both the GLB and the FBX scenes are available
+    const canBuildCustom =
+      glbBundle.characterScene && (glbBundle.characterIdleScene || glbBundle.characterWalkScene);
+    if (glbBundle.characterScene && !applied.character) {
+      applied.character = true;
+      // Mount immediately with native clips if any; retargeted clips swap in once FBX arrives
+      const customRig = createCustomCharacterRig(glbBundle.characterScene, {}, {
         contactShadowTex: contactTex,
       });
-      if (glbPlayer) {
-        glbPlayer.root.position.set(simRef.current.playerX, simRef.current.playerY, simRef.current.playerZ);
-        glbPlayer.root.rotation.y = simRef.current.playerYaw;
-        actorGroup.add(glbPlayer.root);
+      if (customRig) {
+        customRig.root.position.set(simRef.current.playerX, simRef.current.playerY, simRef.current.playerZ);
+        customRig.root.rotation.y = simRef.current.playerYaw;
+        actorGroup.add(customRig.root);
+        if (rigs.glbPlayer) {
+          actorGroup.remove(rigs.glbPlayer.root);
+          rigs.glbPlayer.dispose();
+        }
         rigs.player.root.visible = false;
-        rigs.glbPlayer = glbPlayer;
+        rigs.glbPlayer = customRig;
+      }
+    }
+    if (canBuildCustom && !applied.characterRetargeted) {
+      applied.characterRetargeted = true;
+      const clips = buildCustomCharacterClips(
+        glbBundle.characterScene,
+        glbBundle.characterIdleScene,
+        glbBundle.characterWalkScene
+      );
+      const customRig = createCustomCharacterRig(glbBundle.characterScene, clips, {
+        contactShadowTex: contactTex,
+      });
+      if (customRig) {
+        customRig.root.position.set(simRef.current.playerX, simRef.current.playerY, simRef.current.playerZ);
+        customRig.root.rotation.y = simRef.current.playerYaw;
+        actorGroup.add(customRig.root);
+        if (rigs.glbPlayer) {
+          actorGroup.remove(rigs.glbPlayer.root);
+          rigs.glbPlayer.dispose();
+        }
+        rigs.player.root.visible = false;
+        rigs.glbPlayer = customRig;
+      }
+    }
+
+    // 1. REAL Soldier.glb -> Protagonist + standing Celebrity contacts
+    // (Protagonist slot is reserved for the custom character GLB; Soldier only serves NPC retarget source)
+    if (glbBundle.soldierScene && glbBundle.soldierClips && !applied.soldier) {
+      applied.soldier = true;
+      if (!rigs.glbPlayer) {
+        const glbPlayer = createGlbHumanRig(glbBundle, 'soldier', {
+          tintColor: '#e2e8f0',
+          scale: 1.0,
+          contactShadowTex: contactTex,
+        });
+        if (glbPlayer) {
+          glbPlayer.root.position.set(simRef.current.playerX, simRef.current.playerY, simRef.current.playerZ);
+          glbPlayer.root.rotation.y = simRef.current.playerYaw;
+          actorGroup.add(glbPlayer.root);
+          rigs.player.root.visible = false;
+          rigs.glbPlayer = glbPlayer;
+        }
       }
 
       const glbCelebs = rigs.glbCelebrities ?? new Map<string, GlbHumanRig>();

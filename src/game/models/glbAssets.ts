@@ -1,5 +1,9 @@
 import { Component, createElement, Fragment, ReactNode, Suspense, useEffect, useRef } from 'react';
 import { useGLTF } from '@react-three/drei';
+import { useLoader } from '@react-three/fiber';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { VehicleType } from '../types';
@@ -10,12 +14,20 @@ export const MICHELLE_URL = '/models/npc.glb';
 export const FERRARI_URL = '/models/ferrari.glb';
 export const DRACO_PATH = '/draco/';
 
+// Custom protagonist: Mixamo character GLB (embedded original texture) + Mixamo FBX animations
+export const CHARACTER_URL = '/models/character%20(3).glb';
+export const IDLE_FBX_URL = '/models/Idle.fbx';
+export const WALKING_FBX_URL = '/models/Walking.fbx';
+
 export interface PartialGlbAssets {
   soldierScene?: THREE.Object3D;
   soldierClips?: THREE.AnimationClip[];
   michelleScene?: THREE.Object3D;
   michelleClips?: THREE.AnimationClip[];
   ferrariScene?: THREE.Object3D;
+  characterScene?: THREE.Object3D;
+  characterIdleScene?: THREE.Object3D;
+  characterWalkScene?: THREE.Object3D;
 }
 
 export interface GlbAssetBundle {
@@ -24,6 +36,9 @@ export interface GlbAssetBundle {
   michelleScene?: THREE.Object3D;
   michelleClips?: THREE.AnimationClip[];
   ferrariScene?: THREE.Object3D;
+  characterScene?: THREE.Object3D;
+  characterIdleScene?: THREE.Object3D;
+  characterWalkScene?: THREE.Object3D;
   retargetedMichelleClips?: {
     idle?: THREE.AnimationClip;
     walk?: THREE.AnimationClip;
@@ -31,10 +46,11 @@ export interface GlbAssetBundle {
   };
 }
 
-// Preload all 3 official Three.js GLB models locally
+// Preload all 3 official Three.js GLB models locally + the custom protagonist GLB
 useGLTF.preload(SOLDIER_URL);
 useGLTF.preload(MICHELLE_URL);
 useGLTF.preload(FERRARI_URL, DRACO_PATH);
+useGLTF.preload(CHARACTER_URL, DRACO_PATH);
 
 class GlbErrorBoundary extends Component<
   { name: string; children?: ReactNode },
@@ -92,6 +108,35 @@ function FerrariLoader({ onLoad }: { onLoad: (patch: PartialGlbAssets) => void }
   return null;
 }
 
+function CharacterGlbLoader({ onLoad }: { onLoad: (patch: PartialGlbAssets) => void }) {
+  const gltf = useLoader(GLTFLoader, CHARACTER_URL, (loader) => {
+    const draco = new DRACOLoader();
+    draco.setDecoderPath(DRACO_PATH);
+    (loader as GLTFLoader).setDRACOLoader(draco);
+  });
+  const sent = useRef(false);
+  useEffect(() => {
+    if (!sent.current && gltf?.scene) {
+      sent.current = true;
+      onLoad({ characterScene: gltf.scene });
+    }
+  }, [gltf, onLoad]);
+  return null;
+}
+
+function CharacterFbxLoader({ onLoad }: { onLoad: (patch: PartialGlbAssets) => void }) {
+  const idleFbx = useLoader(FBXLoader, IDLE_FBX_URL);
+  const walkFbx = useLoader(FBXLoader, WALKING_FBX_URL);
+  const sent = useRef(false);
+  useEffect(() => {
+    if (!sent.current && idleFbx && walkFbx) {
+      sent.current = true;
+      onLoad({ characterIdleScene: idleFbx, characterWalkScene: walkFbx });
+    }
+  }, [idleFbx, walkFbx, onLoad]);
+  return null;
+}
+
 // Loads each GLB independently inside its own ErrorBoundary + Suspense
 // so a problem with any one model can NEVER block the other two!
 export function GlbAssetLoader({
@@ -127,6 +172,24 @@ export function GlbAssetLoader({
         Suspense,
         { fallback: null },
         createElement(FerrariLoader, { onLoad: onAssetPatch })
+      )
+    ),
+    createElement(
+      GlbErrorBoundary,
+      { name: 'character.glb' },
+      createElement(
+        Suspense,
+        { fallback: null },
+        createElement(CharacterGlbLoader, { onLoad: onAssetPatch })
+      )
+    ),
+    createElement(
+      GlbErrorBoundary,
+      { name: 'Mixamo FBX animations' },
+      createElement(
+        Suspense,
+        { fallback: null },
+        createElement(CharacterFbxLoader, { onLoad: onAssetPatch })
       )
     )
   );
@@ -228,6 +291,158 @@ export function buildRetargetedMichelleClips(
     console.warn('[GLB] Retarget Soldier -> Michelle failed, keeping native clips:', err);
     return {};
   }
+}
+
+// Retarget Mixamo FBX clips (Idle / Walking) onto the custom character GLB skeleton.
+// Sanitizes FBX `mixamorig:` bone/track names to glTF `mixamorigHips` form and re-anchors
+// the hips position track (FBX centimeters -> GLB meters) so the character never sinks or flies.
+export function buildCustomCharacterClips(
+  characterScene: THREE.Object3D,
+  fbxIdle: THREE.Object3D | undefined,
+  fbxWalk: THREE.Object3D | undefined
+): { idle?: THREE.AnimationClip; walk?: THREE.AnimationClip } {
+  try {
+    const dstClone = SkeletonUtils.clone(characterScene);
+    dstClone.updateMatrixWorld(true);
+    const dstSkin = findSkinnedMesh(dstClone);
+    if (!dstSkin) return {};
+    const dstHipBone = dstSkin.skeleton.bones.find((b) =>
+      b.name.toLowerCase().includes('hips')
+    );
+    if (!dstHipBone) return {};
+    const dstHipRest = dstHipBone.position.clone();
+
+    const retargetOne = (fbxScene: THREE.Object3D): THREE.AnimationClip | undefined => {
+      const srcClip = fbxScene.animations[0];
+      if (!srcClip) return undefined;
+      const srcClone = SkeletonUtils.clone(fbxScene);
+      // Normalize FBX `mixamorig:` names to the sanitized glTF form on bones AND tracks
+      srcClone.traverse((o) => {
+        o.name = o.name.replace(/:/g, '');
+      });
+      const clip = srcClip.clone();
+      clip.tracks.forEach((t) => {
+        t.name = t.name.replace(/:/g, '');
+      });
+      srcClone.updateMatrixWorld(true);
+      const srcSkin = findSkinnedMesh(srcClone);
+      if (!srcSkin) return undefined;
+
+      const retargeted = SkeletonUtils.retargetClip(dstSkin, srcSkin, clip, {
+        hip: dstHipBone.name,
+        fps: 30,
+        preserveBoneMatrix: false,
+        useFirstFramePosition: false,
+      });
+
+      // Anchor hips to the GLB's native rest position; scale the vertical bob (cm -> m)
+      retargeted.tracks = retargeted.tracks.map((track) => {
+        if (!track.name.toLowerCase().includes('hips.position')) return track;
+        const vals = track.values as Float32Array;
+        if (vals.length >= 3) {
+          const firstY = vals[1];
+          const restScale =
+            Math.abs(firstY) > 0.001 ? Math.abs(dstHipRest.y) / Math.abs(firstY) : 0.01;
+          for (let i = 0; i < vals.length; i += 3) {
+            vals[i] = dstHipRest.x;
+            vals[i + 1] = dstHipRest.y + (vals[i + 1] - firstY) * restScale;
+            vals[i + 2] = dstHipRest.z;
+          }
+        }
+        return track;
+      });
+      return retargeted;
+    };
+
+    return {
+      idle: fbxIdle ? retargetOne(fbxIdle) : undefined,
+      walk: fbxWalk ? retargetOne(fbxWalk) : undefined,
+    };
+  } catch (err) {
+    console.warn('[GLB] Custom character retarget failed:', err);
+    return {};
+  }
+}
+
+// REALISTIC_HEIGHT: matches an average Dominican adult next to the car fleet & buildings
+const REALISTIC_HEIGHT = 1.78;
+
+export function createCustomCharacterRig(
+  characterScene: THREE.Object3D,
+  clips: { idle?: THREE.AnimationClip; walk?: THREE.AnimationClip },
+  options: { contactShadowTex?: THREE.Texture; height?: number } = {}
+): GlbHumanRig | null {
+  const root = new THREE.Group();
+  // SkeletonUtils.clone shares geometries/materials -> original texture stays crisp & full color
+  const model = SkeletonUtils.clone(characterScene);
+
+  // Keep the original baked texture untouched; only enable shadows
+  model.traverse((child) => {
+    if ((child as THREE.Mesh).isMesh) {
+      const m = child as THREE.Mesh;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.frustumCulled = false;
+    }
+  });
+
+  // Scale to a realistic human height using the actual model bounding box
+  model.scale.setScalar(1);
+  model.updateMatrixWorld(true);
+  const rawBox = new THREE.Box3().setFromObject(model);
+  const rawHeight = rawBox.max.y - rawBox.min.y;
+  if (!Number.isFinite(rawHeight) || rawHeight <= 0.001) return null;
+  const scale = (options.height ?? REALISTIC_HEIGHT) / rawHeight;
+  model.scale.setScalar(scale);
+
+  const mixer = new THREE.AnimationMixer(model);
+  const actions: GlbHumanRig['actions'] = {};
+  if (clips.idle) actions.idle = mixer.clipAction(clips.idle);
+  if (clips.walk) {
+    actions.walk = mixer.clipAction(clips.walk);
+    actions.run = actions.walk; // no Run FBX provided -> fast walk covers sprint
+  }
+  const startAction = actions.idle ?? actions.walk;
+  if (startAction) {
+    startAction.reset().play();
+    mixer.update(0.01);
+  }
+
+  // Ground soles exactly at y = 0 AFTER the final scale
+  model.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(model);
+  if (Number.isFinite(box.min.y)) {
+    model.position.y = -box.min.y;
+  }
+  root.add(model);
+
+  const shadowGeo = new THREE.PlaneGeometry(0.95, 0.95);
+  const shadowMat = new THREE.MeshBasicMaterial({
+    map: options.contactShadowTex ?? null,
+    color: '#000000',
+    transparent: true,
+    opacity: options.contactShadowTex ? 0.65 : 0.3,
+    depthWrite: false,
+  });
+  const contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
+  contactShadow.rotation.x = -Math.PI / 2;
+  contactShadow.position.y = 0.025;
+  root.add(contactShadow);
+
+  return {
+    root,
+    model,
+    contactShadow,
+    mixer,
+    actions,
+    activeMode: actions.idle ? 'idle' : 'walk',
+    tintMeshes: [],
+    dispose() {
+      mixer.stopAllAction();
+      shadowGeo.dispose();
+      shadowMat.dispose();
+    },
+  };
 }
 
 export interface GlbHumanRig {
